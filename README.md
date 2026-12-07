@@ -100,20 +100,40 @@ margins, numbering and page breaks stay untouched; only run text changes (bold l
 PDF export: Word via docx2pdf (Windows) → LibreOffice → text-only fallback (flagged as *degraded*). PDF input is converted with
 pdf2docx when installed (else flagged text-only fallback); scanned/image PDFs are rejected with a clear message.
 
-## Known limitations (honest list)
-- Resumes built from text boxes / floating shapes are reported as unsupported (write a customizer).
-- PDF→DOCX layout fidelity depends on pdf2docx; exact visual parity is not guaranteed for complex PDFs.
-- Page-count validation needs Word or LibreOffice to render a PDF.
-- Gmail delivery cannot be verified beyond acceptance/bounce/reply. Gmail quota errors are reported, not bypassed.
-- Single-admin access control (shared password); not a multi-user RBAC system.
-- Playwright is installed for authorized workflows only; no job-board browser automation ships by default.
-- This build was developed in an offline sandbox: see "Verification status" below.
+## Statuses
+`draft → approved → sent → delivered* → replied`, plus `failed` (bounce / send error), `unsubscribed`, `closed`; `follow_up_due` is derived
+(sent/delivered + waiting period elapsed, no reply/unsubscribe/prior follow-up). *`delivered` is set **only** with verifiable evidence
+(an automatic reply from the recipient's system). A plain successful send is `sent`, never `delivered`.
 
-## Verification status
-Executed and passing in the build environment (offline; dependencies available there): job matching, skill extraction, importers/filters,
-DOCX/PDF parsing, structure extraction, all customizers + registry, format-preserving rewriting, validator, AI response validation,
-AI clients (mocked HTTP), upload/path security, email generation, Gmail MIME/test-mode, follow-up rules, reply matching, analytics + exports.
-**Written but NOT executed there** (SQLAlchemy/FastAPI/Streamlit/Plotly could not be installed offline): `backend/*` (models, repositories, API),
-`services/gmail_sender.py`, `followup_sender.py`, `imap_reply_detector.py`, `notification_service.py`, all `dashboard/*`, and the DB tests
-(`test_database.py`, `test_duplicate_prevention.py`). Run `python -m pytest -q` after installing requirements and report/fix anything that fails;
-the Gmail OAuth flow and live AI calls need your own credentials.
+## Where each spec area lives
+| Area | Files |
+|---|---|
+| Candidates / multi-client config | `dashboard/candidates.py`, `backend/repositories.py`, `config/client_config.py` (`clients/<id>.json`: template, provider, filters) |
+| Job discovery (manual, CSV, JSON, authorized API/feed, public URL, Playwright for public pages) | `services/job_importer.py`, `job_discovery.py`, `browser_workflows.py`, `integrations/job_source_adapters.py` |
+| Matching | `services/job_matcher.py` |
+| Resume pipeline / format preservation / validation | `services/resume_customizer.py`, `customizers/*`, `document_processing/*` |
+| AI providers (Gemini → Groq → OpenRouter) | `integrations/*_client.py`, `ai_manager.py`, `services/ai_validation.py` |
+| Encrypted API-key storage | `services/secure_store.py`, `credential_service.py` (Integrations page) |
+| Gmail / sending / follow-ups / replies | `integrations/gmail_client.py`, `services/gmail_sender.py`, `followup_*.py`, `imap_reply_detector.py` |
+| Analytics & reports | `services/analytics.py`, `dashboard/analytics_page.py` |
+| Migrations | `alembic.ini`, `database/migrations/versions/0001_initial.py` (`alembic upgrade head`) |
+
+## Known limitations
+- Resumes built from text boxes / floating shapes are reported as unsupported (write a customizer, see above).
+- PDF to DOCX fidelity depends on pdf2docx; visual parity is not guaranteed for complex PDFs. Scanned PDFs are rejected.
+- Page-count validation and visual previews need Microsoft Word (docx2pdf / COM) or LibreOffice, and `pypdfium2` for images.
+- Gmail cannot confirm inbox delivery; see Statuses. Quota errors are reported, never bypassed.
+- Access control = one shared admin password (dashboard) / API key (API). Not multi-user RBAC.
+- Playwright only opens public URLs you paste; no login, CAPTCHA, LinkedIn or account automation exists by design.
+- Live Gmail OAuth and live AI calls need your own credentials (connection tests are provided in Integrations).
+
+## Verification status (please read)
+The code was written in an **offline sandbox where SQLAlchemy, FastAPI, Streamlit, Plotly and pytest could not be installed**.
+- **Executed & passing there (pure-Python logic):** matching, importers/filters, DOCX/PDF parsing, structure extraction, all customizers and
+  registry, format-preserving edits, resume validator, AI validation, AI clients (mocked HTTP), Gmail client (mocked service), MIME/test mode,
+  upload/path security, email generation, follow-up rules, reply matching, analytics + CSV/HTML/PDF exports, feed adapter, browser-workflow guards,
+  visual preview (LibreOffice + pypdfium2), client config, secure store.
+- **Written, syntax/import-checked, NOT executed there:** `backend/*`, `services/gmail_sender.py`, `followup_sender.py`, `imap_reply_detector.py`,
+  `credential_service.py`, `notification_service.py`, every `dashboard/*` page, and the DB-level tests (`test_database.py`,
+  `test_duplicate_prevention.py`, `test_reply_sync.py`).
+First thing to do after installing: `python -m pytest -q`. DB tests are skipped automatically if SQLAlchemy is missing, so make sure they actually ran.
