@@ -1,2 +1,42 @@
-# Created by pytest automatically.
-*
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# IDE
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Database files (local data)
+*.db
+*.sqlite
+*.sqlite3
+
+# Local client data and generated files
+clients/*.json
+data/uploads/
+data/exports/
+.coverage
