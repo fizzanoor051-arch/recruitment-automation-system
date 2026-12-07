@@ -1,6 +1,7 @@
 """Central application settings, loaded from environment variables (.env)."""
 from __future__ import annotations
 
+import dataclasses
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,6 +46,14 @@ class Settings:
     email_test_mode: bool = field(default_factory=lambda: _bool("EMAIL_TEST_MODE", True))
     email_test_address: str = field(default_factory=lambda: os.getenv("EMAIL_TEST_ADDRESS", ""))
     followup_wait_days: int = field(default_factory=lambda: _int("FOLLOWUP_WAIT_DAYS", 7))
+    followup_max_count: int = field(default_factory=lambda: _int("FOLLOWUP_MAX_COUNT", 1))
+    daily_send_limit: int = field(default_factory=lambda: _int("DAILY_SEND_LIMIT", 25))
+    send_delay_seconds: int = field(default_factory=lambda: _int("SEND_DELAY_SECONDS", 30))
+    default_cc: str = field(default_factory=lambda: os.getenv("DEFAULT_CC", ""))
+    default_bcc: str = field(default_factory=lambda: os.getenv("DEFAULT_BCC", ""))
+    email_signature: str = field(default_factory=lambda: os.getenv("EMAIL_SIGNATURE", ""))
+    ai_temperature: float = 0.2
+    ai_max_tokens: int = 2048
 
     imap_host: str = field(default_factory=lambda: os.getenv("IMAP_HOST", "imap.gmail.com"))
     imap_user: str = field(default_factory=lambda: os.getenv("IMAP_USER", ""))
@@ -89,5 +98,19 @@ class Settings:
 
 
 def get_settings() -> Settings:
-    """Fresh settings each call so tests/UI changes to env are respected."""
-    return Settings()
+    """Fresh settings each call. Values saved from the Settings page (data/app_settings.json) are layered over
+    the environment defaults so they persist across restarts. Secrets are never part of that file.
+    Skipped under pytest so a developer's saved settings cannot leak into tests."""
+    cfg = Settings()
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return cfg
+    try:
+        from services.app_settings import load
+        saved = load()
+    except Exception:  # noqa: BLE001  (never let a bad settings file stop the app)
+        return cfg
+    names = {f.name for f in dataclasses.fields(Settings)}
+    for key, value in saved.items():
+        if key in names and key not in ("base_dir",):
+            setattr(cfg, key, value)
+    return cfg

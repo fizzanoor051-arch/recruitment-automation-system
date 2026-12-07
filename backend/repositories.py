@@ -337,3 +337,89 @@ def close_outreach(s: Session, outreach_id: str) -> None:
     o = s.get(m.OutreachRecord, outreach_id)
     o.status = "closed"
     log_activity(s, "outreach.close", "outreach", outreach_id)
+
+
+# ---------------- Candidate archive / primary resume ----------------
+def archive_candidate(s: Session, candidate_id: str) -> m.Candidate:
+    """Hide a candidate from active workflows without deleting any history."""
+    c = get_candidate(s, candidate_id)
+    c.status = "archived"
+    log_activity(s, "candidate.archive", "candidate", c.id, {"name": c.full_name})
+    s.flush()
+    return c
+
+
+def unarchive_candidate(s: Session, candidate_id: str) -> m.Candidate:
+    c = get_candidate(s, candidate_id)
+    c.status = "active"
+    log_activity(s, "candidate.unarchive", "candidate", c.id, {"name": c.full_name})
+    s.flush()
+    return c
+
+
+def set_primary_resume(s: Session, candidate_id: str, resume_id: str) -> m.Resume:
+    """Make one resume the candidate's default. Other resumes (and files) are kept untouched."""
+    get_candidate(s, candidate_id)
+    target = s.get(m.Resume, resume_id)
+    if target is None or target.candidate_id != candidate_id:
+        raise NotFoundError("Resume not found for this candidate")
+    for r in s.scalars(select(m.Resume).where(m.Resume.candidate_id == candidate_id)):
+        r.is_default = (r.id == resume_id)
+    log_activity(s, "resume.set_primary", "candidate", candidate_id, {"resume_id": resume_id, "file": target.original_filename})
+    s.flush()
+    return target
+
+
+# ---------------- Follow-up skip / manual corrections (all audited) ----------------
+def skip_followup(s: Session, outreach_id: str, reason: str) -> m.FollowUp:
+    """Skip the follow-up for an outreach record. A reason is mandatory; any unsent draft is discarded (kept for audit)."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValueError("A reason is required to skip a follow-up.")
+    o = s.get(m.OutreachRecord, outreach_id)
+    if not o:
+        raise NotFoundError("Outreach not found")
+    fu = next((f for f in o.followups if f.status in ("pending", "drafted")), None)
+    if fu is None:
+        fu = m.FollowUp(outreach_id=outreach_id, due_at=_now(), status="skipped")
+        s.add(fu)
+    fu.status = "skipped"
+    for msg in o.messages:
+        if msg.kind == "followup" and msg.status in ("draft", "failed"):
+            msg.status = "discarded"
+    log_activity(s, "followup.skip", "outreach", outreach_id, {"reason": reason})
+    return fu
+
+
+def manual_mark_replied(s: Session, outreach_id: str, note: str = "") -> None:
+    """Manual correction: record a reply that sync did not detect. Leaves an audit event."""
+    o = s.get(m.OutreachRecord, outreach_id)
+    if not o:
+        raise NotFoundError("Outreach not found")
+    now = _now()
+    mark_replied(s, outreach_id, now, subject="(Marked as replied manually)", body=note)
+    log_activity(s, "reply.manual", "outreach", outreach_id, {"note": note})
+
+
+def discard_message(s: Session, message_id: str) -> None:
+    """Mark a draft as discarded without deleting it (audit history is preserved)."""
+    msg = s.get(m.EmailMessage, message_id)
+    if not msg:
+        raise NotFoundError("Message not found")
+    if msg.status == "sent":
+        raise ValueError("A sent message cannot be discarded.")
+    msg.status = "discarded"
+    msg.approved = False
+    log_activity(s, "message.discard", "message", message_id)
+
+
+def outreach_history(s: Session, outreach_id: str) -> list[dict]:
+    """Chronological communication + audit history for one outreach record."""
+    o = s.get(m.OutreachRecord, outreach_id)
+    if not o:
+        raise NotFoundError("Outreach not found")
+    rows = [{"when": x.sent_at or x.created_at, "type": f"{x.direction} {x.kind}", "status": x.status,
+             "subject": x.subject, "detail": x.error or ("test mode" if x.test_mode else "")} for x in o.messages]
+    for a in s.scalars(select(m.ActivityLog).where(m.ActivityLog.entity_id == outreach_id)):
+        rows.append({"when": a.created_at, "type": "event", "status": a.action, "subject": "", "detail": str(a.details or "")})
+    return sorted(rows, key=lambda r: r["when"] or datetime.min)

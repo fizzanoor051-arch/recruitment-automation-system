@@ -1,13 +1,20 @@
-"""Approval-gated sending. Nothing is sent unless the message AND (if attached) the resume were explicitly approved."""
+"""Approval-gated Gmail delivery with duplicate protection and safe test-mode routing.
+
+The Gmail API confirms acceptance by Gmail, not inbox delivery. A successful API
+response is therefore recorded as `sent`, never as `delivered`.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend import models as m
 from backend import repositories as repo
+from backend.schemas import validate_email
 from config.logging_config import get_logger
 from config.settings import Settings, get_settings
 from integrations.gmail_client import GmailError, build_mime, resolve_recipient
@@ -22,75 +29,175 @@ class SendResult:
     message: str
     gmail_message_id: str = ""
     test_mode: bool = False
+    recipient: str = ""
 
 
 def _attachments(session: Session, outreach: m.OutreachRecord, prefer_pdf: bool = True) -> list[Path]:
+    """Return only an explicitly approved, existing customized resume."""
     if not outreach.customization_id:
         return []
-    c = session.get(m.ResumeCustomization, outreach.customization_id)
-    if not c:
-        return []
-    if not c.approved:
+    customization = session.get(m.ResumeCustomization, outreach.customization_id)
+    if customization is None:
+        raise ValueError("The selected resume customization no longer exists.")
+    if not customization.approved:
         raise PermissionError("The customized resume has not been approved. Approve it in Resume Studio before sending.")
-    path = c.output_pdf_path if (prefer_pdf and c.output_pdf_path) else c.output_docx_path
-    return [Path(path)] if path else []
+    path = customization.output_pdf_path if (prefer_pdf and customization.output_pdf_path) else customization.output_docx_path
+    if not path:
+        raise ValueError("The approved resume customization has no output file.")
+    file_path = Path(path)
+    if not file_path.is_file():
+        raise ValueError("The approved resume attachment file is missing.")
+    return [file_path]
 
 
-def send_message(session: Session, gmail, message_id: str, settings: Settings | None = None,
-                 prefer_pdf: bool = True) -> SendResult:
-    """Send ONE approved message. `gmail` is a GmailClient (or a mock with the same interface)."""
-    s = settings or get_settings()
+def _already_sent(session: Session, message: m.EmailMessage) -> bool:
+    """Treat test sends as sent too: a test button must not become a repeat-send loophole."""
+    if message.status == "sent" or bool(message.gmail_message_id):
+        return True
+    # Defensive check if status was accidentally reset while Gmail identifiers remain.
+    return session.scalar(select(m.EmailMessage.id).where(
+        m.EmailMessage.id != message.id,
+        m.EmailMessage.outreach_id == message.outreach_id,
+        m.EmailMessage.kind == message.kind,
+        m.EmailMessage.gmail_message_id != "",
+    )) is not None
+
+
+def sent_today_count(session: Session, now: datetime | None = None) -> int:
+    """Live (non-test) outbound messages accepted by Gmail since local midnight UTC."""
+    now = now or datetime.utcnow()
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return len(list(session.scalars(select(m.EmailMessage.id).where(
+        m.EmailMessage.direction == "outbound", m.EmailMessage.status == "sent",
+        m.EmailMessage.test_mode.is_(False), m.EmailMessage.sent_at >= start))))
+
+
+def daily_limit_reached(sent_today: int, limit: int) -> bool:
+    return limit >= 0 and sent_today >= limit
+
+
+def send_message(
+    session: Session,
+    gmail,
+    message_id: str,
+    settings: Settings | None = None,
+    prefer_pdf: bool = True,
+) -> SendResult:
+    """Send exactly one approved message. Human approval is mandatory."""
+    cfg = settings or get_settings()
     msg = session.get(m.EmailMessage, message_id)
     if msg is None:
-        return SendResult(False, "Message not found.")
+        return SendResult(False, "Message not found.", test_mode=cfg.email_test_mode)
     if msg.direction != "outbound":
-        return SendResult(False, "Only outbound messages can be sent.")
+        return SendResult(False, "Only outbound messages can be sent.", test_mode=cfg.email_test_mode)
     if not msg.approved:
         raise PermissionError("Message has not been approved by the user.")
-    if msg.status == "sent" and not msg.test_mode:
-        return SendResult(False, "This message was already sent.")
-    o = msg.outreach
-    if o.recruiter.unsubscribed or o.status == "unsubscribed":
-        return SendResult(False, "Recruiter has unsubscribed; sending is blocked.")
-    if msg.kind == "initial" and o.status in ("replied", "closed"):
-        return SendResult(False, f"Outreach is {o.status}; not sending.")
-    if msg.kind == "initial" and not s.email_test_mode and repo.recruiter_already_contacted(session, o.candidate_id, o.recruiter_id) \
-            and o.status != "approved":
-        return SendResult(False, "This candidate already contacted this recruiter.")
-    problems = check_email_claims(msg.body, o.candidate)
-    if problems:
-        return SendResult(False, "Email blocked: " + "; ".join(problems) + ". Edit the email to remove unverified claims.")
+    if _already_sent(session, msg):
+        return SendResult(False, "This message has already been sent; duplicate sending is blocked.",
+                          msg.gmail_message_id or "", cfg.email_test_mode)
+    if msg.status == "sending":
+        return SendResult(False, "This message is already being processed; duplicate sending is blocked.",
+                          test_mode=cfg.email_test_mode)
 
+    outreach = msg.outreach
+    recruiter = outreach.recruiter
+    if recruiter is None:
+        return SendResult(False, "Recruiter record is missing.", test_mode=cfg.email_test_mode)
+    if recruiter.unsubscribed or outreach.status == "unsubscribed":
+        return SendResult(False, "Recruiter has unsubscribed; sending is blocked.", test_mode=cfg.email_test_mode)
+    if outreach.status in ("replied", "closed"):
+        return SendResult(False, f"Outreach is {outreach.status}; sending is blocked.", test_mode=cfg.email_test_mode)
+
+    # Block repeat real-world contact across different job records as well.
+    if msg.kind == "initial" and not cfg.email_test_mode:
+        if repo.recruiter_already_contacted(session, outreach.candidate_id, outreach.recruiter_id):
+            return SendResult(False, "This candidate has already contacted this recruiter; duplicate outreach is blocked.",
+                              test_mode=False)
+
+    candidate = outreach.candidate
+    if candidate is None:
+        return SendResult(False, "Candidate record is missing.", test_mode=cfg.email_test_mode)
+    problems = check_email_claims(msg.body, candidate)
+    if problems:
+        return SendResult(False, "Email blocked: " + "; ".join(problems) +
+                          ". Edit the email to remove unverified skill claims.", test_mode=cfg.email_test_mode)
+
+    if not cfg.email_test_mode:
+        used = sent_today_count(session)
+        if daily_limit_reached(used, cfg.daily_send_limit):
+            return SendResult(False, f"Daily send limit reached ({used}/{cfg.daily_send_limit}). Raise it in Settings or try tomorrow.",
+                              test_mode=False)
+
+    raw_recipient = (msg.to_address or recruiter.email_normalized or recruiter.email).strip()
     try:
-        to = resolve_recipient(msg.to_address or o.recruiter.email_normalized, s.email_test_mode, s.email_test_address)
-        attachments = _attachments(session, o, prefer_pdf) if msg.kind == "initial" else []
-        in_reply_to = references = ""
-        thread_id = ""
+        real_recipient = validate_email(raw_recipient)
+        recipient = resolve_recipient(real_recipient, cfg.email_test_mode, cfg.email_test_address)
+        recipient = validate_email(recipient)
+        attachments = _attachments(session, outreach, prefer_pdf) if msg.kind == "initial" else []
+
+        in_reply_to = references = thread_id = ""
         if msg.kind == "followup":
-            first = next((x for x in o.messages if x.kind == "initial" and x.status == "sent" and not x.test_mode), None)
-            if first is None and not s.email_test_mode:
-                return SendResult(False, "The original message has not been sent; cannot follow up.")
-            if first is not None:
-                in_reply_to, references, thread_id = first.rfc_message_id, first.rfc_message_id, first.gmail_thread_id
+            original = next(
+                (item for item in outreach.messages
+                 if item.kind == "initial" and item.direction == "outbound"
+                 and item.status == "sent" and not item.test_mode),
+                None,
+            )
+            if original is None and not cfg.email_test_mode:
+                return SendResult(False, "The original real email has not been sent; cannot send a real follow-up.")
+            if original is not None:
+                in_reply_to = original.rfc_message_id or ""
+                references = original.rfc_message_id or ""
+                thread_id = original.gmail_thread_id or ""
+
         sender = gmail.profile_email()
-        mime = build_mime(to=to, subject=msg.subject, body=msg.body, from_addr=sender, attachments=attachments,
-                          in_reply_to=in_reply_to, references=references,
-                          test_mode_note=f"would have been sent to {msg.to_address}" if s.email_test_mode else "")
-        res = gmail.send(mime, thread_id=thread_id)
+        mime = build_mime(
+            to=recipient,
+            subject=msg.subject,
+            body=msg.body,
+            from_addr=sender,
+            attachments=attachments,
+            in_reply_to=in_reply_to,
+            references=references,
+            test_mode_note=f"would have been sent to {real_recipient}" if cfg.email_test_mode else "",
+        )
+
+        # Flush a transient state before the external call. The DB uniqueness key
+        # and post-send message identifiers provide the durable duplicate guard.
+        msg.status = "sending"
+        session.flush()
+        result = gmail.send(mime, thread_id=thread_id)
+        gmail_id = (result or {}).get("id", "")
+        if not gmail_id:
+            raise GmailError("Gmail did not return a message ID; send status is uncertain. Check Sent Mail before retrying.")
     except PermissionError:
         raise
-    except GmailError as exc:
+    except (ValueError, GmailError) as exc:
         repo.record_send_failure(session, msg.id, str(exc))
-        return SendResult(False, str(exc))
+        return SendResult(False, str(exc), test_mode=cfg.email_test_mode)
     except Exception as exc:  # noqa: BLE001
-        log.error("Unexpected send failure: %s", exc)
-        repo.record_send_failure(session, msg.id, "unexpected error")
-        return SendResult(False, "Sending failed unexpectedly. See the application log.")
+        log.exception("Unexpected Gmail send failure")
+        repo.record_send_failure(session, msg.id, "Unexpected send failure; check Gmail Sent Mail before retrying.")
+        return SendResult(False, "Sending failed unexpectedly. Check Gmail Sent Mail and the application log before retrying.",
+                          test_mode=cfg.email_test_mode)
 
-    repo.record_send_success(session, msg.id, res["id"], res.get("threadId", ""), res.get("rfc_message_id", ""),
-                             test_mode=s.email_test_mode, from_address=sender)
+    repo.record_send_success(
+        session, msg.id, gmail_id, result.get("threadId", ""),
+        result.get("rfc_message_id", ""), test_mode=cfg.email_test_mode,
+        from_address=sender,
+    )
     if msg.kind == "followup":
-        for f in o.followups:
-            if f.message_id == msg.id:
-                f.status = "sent" if not s.email_test_mode else f.status
-    return SendResult(True, "Sent to test address (test mode)." if s.email_test_mode else "Sent.", res["id"], s.email_test_mode)
+        for followup in outreach.followups:
+            if followup.message_id == msg.id and not cfg.email_test_mode:
+                followup.status = "sent"
+    return SendResult(
+        True,
+        "Gmail accepted the test message (sent to the configured test address)." if cfg.email_test_mode
+        else "Gmail accepted the message. Inbox delivery is not confirmed.",
+        gmail_id,
+        cfg.email_test_mode,
+        recipient,
+    )
+
+
+__all__ = ["SendResult", "send_message"]

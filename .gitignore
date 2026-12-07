@@ -1,20 +1,2 @@
-.env
-venv/
-__pycache__/
-*.pyc
-*.db
-*.sqlite3
-logs/*.log
-data/uploads/*
-data/exports/*
-data/*.db
-clients/*
-!clients/.gitkeep
-scratch/*
-!scratch/.gitkeep
-token.json
-credentials.json
-*.token
-.coverage
-htmlcov/
-.pytest_cache/
+# Created by pytest automatically.
+*

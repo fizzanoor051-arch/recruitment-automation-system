@@ -137,3 +137,54 @@ The code was written in an **offline sandbox where SQLAlchemy, FastAPI, Streamli
   `credential_service.py`, `notification_service.py`, every `dashboard/*` page, and the DB-level tests (`test_database.py`,
   `test_duplicate_prevention.py`, `test_reply_sync.py`).
 First thing to do after installing: `python -m pytest -q`. DB tests are skipped automatically if SQLAlchemy is missing, so make sure they actually ran.
+
+---
+
+## Professional assessment demo (Priority 3)
+
+### Start the application
+
+On Windows, open Command Prompt in the project folder and run:
+
+```cmd
+venv\Scripts\activate
+python -m pip install -r requirements.txt
+python -m backend.database
+streamlit run app.py
+```
+
+Open the local Streamlit URL printed in the terminal (normally `http://localhost:8501`). For a quick launcher, `python main.py dashboard` is also supported.
+
+### Safe demonstration checklist
+
+1. **Configuration:** set `EMAIL_TEST_MODE=True` and set `EMAIL_TEST_ADDRESS` to an inbox you control. Keep test mode enabled throughout the assessment demo. Do not use a recruiter's inbox as the test destination.
+2. **Candidate:** add a candidate with only verified skills, experience and contact information; upload a sample resume you are authorized to use.
+3. **Job:** add a sample opportunity manually or import `database/seeds/sample_jobs.csv`. Demonstrate USA, C2C, contract, title, skill and exclusion filters.
+4. **Recruiter:** add a recruiter manually or extract an address from source text where the address is literally present. The application must not infer or manufacture email addresses.
+5. **Outreach:** generate a draft, inspect the subject and every factual claim, edit if needed, then explicitly approve it. Use the configured test inbox for any send demonstration.
+6. **History and analytics:** show the communication history, filtered metrics, monthly charts, role performance and report exports.
+7. **Evidence:** capture screenshots of the Overview, filtered Opportunities, Recruiter directory, approved Outreach queue (with test mode visible), Communication history and Analytics pages. Remove personal data and secrets from screenshots.
+
+### Priority 3 automated tests
+
+Run the new focused regression tests:
+
+```cmd
+python -m pytest tests\test_priority3_filters.py tests\test_priority3_extraction.py tests\test_priority3_outreach.py -q
+```
+
+Then run the full suite with coverage:
+
+```cmd
+python -m pytest --cov=. -q
+```
+
+The new tests cover filter combinations, literal recruiter-email extraction, unverified email claims and test-mode recipient routing. They do not replace a live browser/UI walkthrough or a Gmail OAuth test. A passing unit test suite does not prove inbox delivery; Gmail API acceptance is not a delivery receipt.
+
+### Demo integrity and limitations
+
+- Use synthetic or consented candidate/recruiter data in the assessment.
+- Do not automate authenticated LinkedIn scraping, bypass CAPTCHA, or collect private account data. Use authorized APIs, public sources where permitted, or user-provided exports.
+- Do not claim that a message was delivered merely because Gmail accepted the API request.
+- Keep human approval before every outbound message; no background or unattended auto-send is part of this demo.
+- The exact JPIT-provided email template must be supplied before it can be reproduced verbatim. Until then, label the included email wording as a configurable sample template, not the official JPIT template.

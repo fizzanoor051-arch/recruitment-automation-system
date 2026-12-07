@@ -120,6 +120,20 @@ def render() -> None:
                             st.success(f"Saved {f.name}")
                         except UploadError as exc:
                             st.error(f"{f.name}: {exc}")
+                if cand.resumes:
+                    pick = st.selectbox("Set primary resume", [f"{r.original_filename} ({r.id[:6]})" for r in cand.resumes], key=f"prim_{cand.id}")
+                    if st.button("Set as primary", key=f"setprim_{cand.id}"):
+                        repo.set_primary_resume(s, cand.id, cand.resumes[[f"{r.original_filename} ({r.id[:6]})" for r in cand.resumes].index(pick)].id)
+                        st.success("Primary resume updated; previous versions are kept.")
+                        st.rerun()
+                if cand.status == "archived":
+                    if st.button("Unarchive candidate", key=f"unarch_{cand.id}"):
+                        repo.unarchive_candidate(s, cand.id)
+                        st.rerun()
+                elif st.button("Archive candidate (keeps all history)", key=f"arch_{cand.id}"):
+                    repo.archive_candidate(s, cand.id)
+                    st.success("Archived.")
+                    st.rerun()
                 df_table([{"File": r.original_filename, "Format": r.file_format, "Role": r.assigned_role, "Default": r.is_default,
                            "Template": r.template_id} for r in cand.resumes], "No resumes uploaded.")
         with tab_hist:

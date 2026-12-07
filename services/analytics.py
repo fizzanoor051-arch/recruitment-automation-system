@@ -18,10 +18,10 @@ from config.role_config import ROLE_DEFINITIONS, role_for_title
 
 FRAME_COLUMNS = {
     "candidates": ["id", "full_name", "primary_role", "created_at"],
-    "jobs": ["id", "title", "company", "created_at"],
+    "jobs": ["id", "title", "company", "source", "status", "employment_type", "contract_type", "created_at"],
     "recruiters": ["id", "name", "email", "company", "created_at"],
     "outreach": ["id", "candidate_id", "recruiter_id", "job_id", "status", "match_score", "created_at", "sent_at", "replied_at"],
-    "messages": ["id", "outreach_id", "direction", "kind", "status", "sent_at", "created_at", "test_mode"],
+    "messages": ["id", "outreach_id", "direction", "kind", "status", "approved", "sent_at", "created_at", "test_mode"],
 }
 
 

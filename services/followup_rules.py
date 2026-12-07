@@ -33,6 +33,8 @@ def is_followup_eligible(outreach: Any, now: datetime, wait_days: int = 7) -> tu
     for f in _g(outreach, "followups", []) or []:
         if _g(f, "status") == "sent":
             return False, "follow-up already sent"
+        if _g(f, "status") == "skipped":
+            return False, "follow-up was skipped"
     due = followup_due_date(sent_at, wait_days)
     if now < due:
         return False, f"waiting period not elapsed (due {due:%Y-%m-%d})"

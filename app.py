@@ -30,7 +30,9 @@ if require_login():
     st.sidebar.markdown("### 📨 Recruitment Automation")
     if settings().email_test_mode:
         st.sidebar.warning("TEST MODE: emails go to the test address only")
-    choice = st.sidebar.radio("Navigation", list(PAGES), label_visibility="collapsed")
+    if "pending_nav" in st.session_state:  # set by dashboard.common.goto() before the radio widget is built
+        st.session_state["nav"] = st.session_state.pop("pending_nav")
+    choice = st.sidebar.radio("Navigation", list(PAGES), key="nav", label_visibility="collapsed")
     try:
         PAGES[choice]()
     except Exception as exc:  # noqa: BLE001

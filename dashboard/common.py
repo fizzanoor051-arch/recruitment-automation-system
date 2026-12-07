@@ -67,6 +67,25 @@ def require_login() -> bool:
     return False
 
 
+NAV_PAGES = ["📊 Overview", "👤 Candidates", "💼 Job Opportunities", "🧑‍💼 Recruiters", "📄 Resume Studio",
+             "✨ AI Customization", "✉️ Email Outreach", "🔁 Follow-ups", "💬 Reply Management", "📈 Analytics",
+             "🔌 Integrations", "⚙️ Settings"]
+
+
+def goto(page: str) -> None:
+    """Switch the sidebar page. `page` is a label from NAV_PAGES or a unique word such as 'Candidates'."""
+    target = next((p for p in NAV_PAGES if p == page or page.lower() in p.lower()), None)
+    if target is None:
+        raise ValueError(f"Unknown page: {page}")
+    st.session_state["pending_nav"] = target
+    st.rerun()
+
+
+def nav_button(label: str, page: str, key: str, primary: bool = False) -> None:
+    if st.button(label, key=key, use_container_width=True, type="primary" if primary else "secondary"):
+        goto(page)
+
+
 def page_header(title: str, sub: str = "") -> None:
     st.markdown(f"<p class='page-title'>{title}</p><p class='page-sub'>{sub}</p>", unsafe_allow_html=True)
 
