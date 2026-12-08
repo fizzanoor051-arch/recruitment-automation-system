@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import re
 
-from document_processing.docx_parser import flatten_paragraphs
-from document_processing.structure_extractor import Section, extract_sections, heading_name
-
 from customizers.default_customizer import DefaultResumeCustomizer
 from customizers.registry import registry
+from document_processing.docx_parser import flatten_paragraphs
+from document_processing.structure_extractor import (
+    Section,
+    extract_sections,
+    heading_name,
+)
 
 
 def decorated_heading_name(text: str):

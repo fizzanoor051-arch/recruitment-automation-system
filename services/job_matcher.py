@@ -161,6 +161,6 @@ def match_candidate_to_job(candidate: Any, job: Any) -> MatchResult:
         core_hit = 1.0 if any(k in f"{title} {desc}" for k in core) else 0.0
     breakdown["role_alignment"] = round(WEIGHTS["role_alignment"] * core_hit, 1)
 
-    score = int(round(min(100.0, max(0.0, sum(breakdown.values())))))
+    score = round(min(100.0, max(0.0, sum(breakdown.values()))))
     return MatchResult(score=score, recommendation=_recommend(score), matched_skills=matched,
                        missing_skills=missing, reasons=reasons, breakdown=breakdown)

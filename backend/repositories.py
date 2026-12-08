@@ -1,17 +1,23 @@
+
 """Data-access layer. All writes go through these functions (transaction owned by caller's Session)."""
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend import models as m
-from backend.schemas import CandidateIn, JobIn, RecruiterIn, normalize_email, validate_email
+from backend.schemas import (
+    CandidateIn,
+    JobIn,
+    RecruiterIn,
+    normalize_email,
+    validate_email,
+)
 
 
 class DuplicateError(Exception):
@@ -23,7 +29,7 @@ class NotFoundError(Exception):
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def log_activity(s: Session, action: str, entity_type: str = "", entity_id: str = "",
@@ -106,7 +112,7 @@ def add_resume(s: Session, candidate_id: str, file_path: str, original_filename:
     return r
 
 
-def resume_for_role(s: Session, candidate_id: str, role: str) -> Optional[m.Resume]:
+def resume_for_role(s: Session, candidate_id: str, role: str) -> m.Resume | None:
     resumes = list(s.scalars(select(m.Resume).where(m.Resume.candidate_id == candidate_id)))
     for r in resumes:
         if role and r.assigned_role.lower() == role.lower():
@@ -251,11 +257,10 @@ def record_send_success(s: Session, message_id: str, gmail_message_id: str, gmai
     msg.test_mode = test_mode
     msg.from_address = from_address
     o = msg.outreach
-    if not test_mode:  # test sends must not count as real outreach
-        if msg.kind == "initial":
-            o.status = "sent"
-            o.sent_at = msg.sent_at
-            o.gmail_thread_id = gmail_thread_id
+    if not test_mode and msg.kind == "initial":
+        o.status = "sent"
+        o.sent_at = msg.sent_at
+        o.gmail_thread_id = gmail_thread_id
     log_activity(s, "message.sent", "message", msg.id, {"test_mode": test_mode})
 
 
@@ -285,6 +290,8 @@ def approve_customization(s: Session, customization_id: str) -> m.ResumeCustomiz
     c = s.get(m.ResumeCustomization, customization_id)
     if not c:
         raise NotFoundError("Customization not found")
+    if (c.validation_report or {}).get("rejected"):
+        raise PermissionError("This version was rejected. Create a new version or regenerate before approving.")
     if not (c.validation_report or {}).get("ok", False):
         raise PermissionError("This resume failed validation and cannot be approved. Review the validation errors.")
     c.approved = True
@@ -410,6 +417,9 @@ def discard_message(s: Session, message_id: str) -> None:
         raise ValueError("A sent message cannot be discarded.")
     msg.status = "discarded"
     msg.approved = False
+    o = msg.outreach
+    if msg.kind == "initial" and o is not None and o.status in ("draft", "approved"):
+        o.status = "closed"  # keeps the record (audit + duplicate guard) but removes it from the workflow
     log_activity(s, "message.discard", "message", message_id)
 
 
@@ -423,3 +433,72 @@ def outreach_history(s: Session, outreach_id: str) -> list[dict]:
     for a in s.scalars(select(m.ActivityLog).where(m.ActivityLog.entity_id == outreach_id)):
         rows.append({"when": a.created_at, "type": "event", "status": a.action, "subject": "", "detail": str(a.details or "")})
     return sorted(rows, key=lambda r: r["when"] or datetime.min)
+
+
+# ---------------- Job qualification decisions (audited) ----------------
+JOB_FINAL_STATES = ("approved", "rejected")
+
+
+def record_job_filter_result(s: Session, job_id: str, passed: bool, reasons: list[str]) -> m.JobOpportunity:
+    """Store the filter outcome. Never overrides a manual approve/reject decision."""
+    job = s.get(m.JobOpportunity, job_id)
+    if not job:
+        raise NotFoundError("Job not found")
+    if job.status not in JOB_FINAL_STATES:
+        job.status = "qualified" if passed else "filtered_out"
+    log_activity(s, "job.filter", "job", job_id, {"passed": passed, "reasons": reasons})
+    return job
+
+
+def decide_job(s: Session, job_id: str, approve: bool, reason: str = "") -> m.JobOpportunity:
+    job = s.get(m.JobOpportunity, job_id)
+    if not job:
+        raise NotFoundError("Job not found")
+    if not approve and not (reason or "").strip():
+        raise ValueError("A rejection reason is required.")
+    job.status = "approved" if approve else "rejected"
+    log_activity(s, "job.approve" if approve else "job.reject", "job", job_id, {"reason": reason})
+    return job
+
+
+def latest_job_filter_result(s: Session, job_id: str) -> dict | None:
+    ev = s.scalars(select(m.ActivityLog).where(m.ActivityLog.entity_id == job_id, m.ActivityLog.action == "job.filter")
+                   .order_by(m.ActivityLog.created_at.desc())).first()
+    return None if ev is None else {"when": ev.created_at, **(ev.details or {})}
+
+
+def reject_customization(s: Session, customization_id: str, reason: str = "") -> m.ResumeCustomization:
+    """Mark a customized resume version as rejected (it also loses any earlier approval)."""
+    c = s.get(m.ResumeCustomization, customization_id)
+    if not c:
+        raise NotFoundError("Customization not found")
+    c.validation_report = {**(c.validation_report or {}), "rejected": True, "rejected_reason": reason}
+    c.approved = False
+    c.approved_at = None
+    log_activity(s, "customization.reject", "customization", c.id, {"reason": reason})
+    return c
+
+
+# ---------------- Recruiter edit / history ----------------
+def update_recruiter(s: Session, recruiter_id: str, name: str, email: str, company: str, phone: str, notes: str) -> m.Recruiter:
+    """Edit contact details. Email is re-validated and re-normalized; a clash with another recruiter is rejected."""
+    r = s.get(m.Recruiter, recruiter_id)
+    if not r:
+        raise NotFoundError("Recruiter not found")
+    clean = validate_email(email)
+    norm = normalize_email(clean)
+    clash = s.scalar(select(m.Recruiter.id).where(m.Recruiter.email_normalized == norm, m.Recruiter.id != recruiter_id))
+    if clash:
+        raise DuplicateError(f"Another recruiter already uses {norm}")
+    r.name, r.email, r.email_normalized = (name or "").strip(), clean, norm
+    r.company, r.phone, r.notes = (company or "").strip(), (phone or "").strip(), notes or ""
+    log_activity(s, "recruiter.update", "recruiter", recruiter_id)
+    return r
+
+
+def recruiter_history(s: Session, recruiter_id: str) -> dict:
+    """Linked opportunities and every outreach (with its messages) for one recruiter."""
+    jobs = list(s.scalars(select(m.JobOpportunity).where(m.JobOpportunity.recruiter_id == recruiter_id)))
+    outs = list(s.scalars(select(m.OutreachRecord).where(m.OutreachRecord.recruiter_id == recruiter_id)
+                          .order_by(m.OutreachRecord.created_at.desc())))
+    return {"jobs": jobs, "outreach": outs}

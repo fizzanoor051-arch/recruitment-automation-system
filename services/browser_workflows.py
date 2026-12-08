@@ -28,7 +28,8 @@ def render_public_page(url: str, timeout_ms: int = 25000) -> str:
     assert_url_allowed(url)
     if not playwright_available():
         raise JobFetchError("Playwright is not installed. Run: pip install playwright && python -m playwright install chromium")
-    from playwright.sync_api import Error as PWError, sync_playwright
+    from playwright.sync_api import Error as PWError
+    from playwright.sync_api import sync_playwright
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)

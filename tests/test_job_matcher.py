@@ -9,7 +9,6 @@ from services.job_importer import (
 from services.job_matcher import match_candidate_to_job
 from services.skill_extractor import extract_skills
 
-
 CAND = {
     "skills": ["React", "Next.js", "TypeScript", "Node.js", "MongoDB"],
     "primary_role": "React Developer",
@@ -46,7 +45,7 @@ def test_match_is_transparent_and_strong():
     assert r.recommendation == "Strong Match"
     assert "GraphQL" in r.missing_skills
     assert "GraphQL" not in r.matched_skills
-    assert set(["React", "Next.js", "TypeScript"]) <= set(r.matched_skills)
+    assert {"React", "Next.js", "TypeScript"} <= set(r.matched_skills)
     assert any("Missing skills" in x for x in r.reasons)
 
 

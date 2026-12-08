@@ -8,13 +8,13 @@ Definitions (also shown in the UI):
 from __future__ import annotations
 
 import html
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import pandas as pd
 
-from config.role_config import ROLE_DEFINITIONS, role_for_title
+from config.role_config import role_for_title
 
 FRAME_COLUMNS = {
     "candidates": ["id", "full_name", "primary_role", "created_at"],
@@ -41,21 +41,19 @@ def make_frames(**data: list[dict]) -> dict[str, pd.DataFrame]:
 
 def load_frames(session) -> dict[str, pd.DataFrame]:
     from sqlalchemy import select
+
     from backend import models as m
 
     def rows(model, cols):
         return [{c: getattr(r, c) for c in cols} for r in session.scalars(select(model))]
-    return make_frames(**{
-        "candidates": rows(m.Candidate, FRAME_COLUMNS["candidates"]), "jobs": rows(m.JobOpportunity, FRAME_COLUMNS["jobs"]),
-        "recruiters": rows(m.Recruiter, FRAME_COLUMNS["recruiters"]), "outreach": rows(m.OutreachRecord, FRAME_COLUMNS["outreach"]),
-        "messages": rows(m.EmailMessage, FRAME_COLUMNS["messages"])})
+    return make_frames(candidates=rows(m.Candidate, FRAME_COLUMNS["candidates"]), jobs=rows(m.JobOpportunity, FRAME_COLUMNS["jobs"]), recruiters=rows(m.Recruiter, FRAME_COLUMNS["recruiters"]), outreach=rows(m.OutreachRecord, FRAME_COLUMNS["outreach"]), messages=rows(m.EmailMessage, FRAME_COLUMNS["messages"]))
 
 
 _role_for_title = role_for_title
 
 
-def _filter(frames: dict[str, pd.DataFrame], start: Optional[datetime], end: Optional[datetime],
-            candidate_id: Optional[str]) -> dict[str, pd.DataFrame]:
+def _filter(frames: dict[str, pd.DataFrame], start: datetime | None, end: datetime | None,
+            candidate_id: str | None) -> dict[str, pd.DataFrame]:
     o, msgs = frames["outreach"].copy(), frames["messages"].copy()
     if candidate_id:
         o = o[o["candidate_id"] == candidate_id]
@@ -69,8 +67,8 @@ def _filter(frames: dict[str, pd.DataFrame], start: Optional[datetime], end: Opt
     return {**frames, "outreach": o, "messages": msgs}
 
 
-def compute_metrics(frames: dict[str, pd.DataFrame], start: Optional[datetime] = None, end: Optional[datetime] = None,
-                    candidate_id: Optional[str] = None) -> dict[str, Any]:
+def compute_metrics(frames: dict[str, pd.DataFrame], start: datetime | None = None, end: datetime | None = None,
+                    candidate_id: str | None = None) -> dict[str, Any]:
     f = _filter(frames, start, end, candidate_id)
     o, msgs = f["outreach"], f["messages"]
     out_msgs = msgs[msgs["direction"] == "outbound"]
@@ -84,9 +82,9 @@ def compute_metrics(frames: dict[str, pd.DataFrame], start: Optional[datetime] =
     replied_jobs = set(replied["job_id"].dropna())
     return {
         "total_candidates": int(len(frames["candidates"][frames["candidates"]["id"] == candidate_id]) if candidate_id else len(frames["candidates"])),
-        "total_opportunities": int(len(frames["jobs"])), "total_recruiters": int(len(frames["recruiters"])),
-        "drafts": int(len(out_msgs[(out_msgs["kind"] == "initial")])),
-        "emails_sent": sent_cnt, "replies": int(len(replied)), "followups_sent": int(len(followups_sent)),
+        "total_opportunities": len(frames["jobs"]), "total_recruiters": len(frames["recruiters"]),
+        "drafts": len(out_msgs[(out_msgs["kind"] == "initial")]),
+        "emails_sent": sent_cnt, "replies": len(replied), "followups_sent": len(followups_sent),
         "failed": int((out_msgs["status"] == "failed").sum()),
         "reply_rate": round(100 * len(replied) / sent_cnt, 1) if sent_cnt else 0.0,
         "conversion_rate": round(100 * len(replied_jobs) / len(contacted_jobs), 1) if contacted_jobs else 0.0,
@@ -139,7 +137,7 @@ def role_stats(frames: dict[str, pd.DataFrame], start=None, end=None, candidate_
 # ---------------- exports ----------------
 def export_csv(frames, out_dir: Path, start=None, end=None, candidate_id=None) -> list[Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.now(UTC).replace(tzinfo=None).strftime("%Y%m%d_%H%M%S")
     metrics = compute_metrics(frames, start, end, candidate_id)
     parts = {"summary": pd.DataFrame([metrics]), "monthly": monthly_performance(frames, start, end, candidate_id),
              "candidates": candidate_stats(frames, start, end, candidate_id), "roles": role_stats(frames, start, end, candidate_id)}
@@ -185,7 +183,7 @@ h1{{margin:0 0 4px;background:linear-gradient(90deg,#8b7cf6,#4cc9f0);-webkit-bac
 .card{{background:#1d1f2b;border:1px solid #2c2f42;border-radius:12px;padding:16px}} .k{{color:#8b8da8;font-size:12px;text-transform:uppercase;letter-spacing:.06em}}
 .v{{font-size:28px;font-weight:600;margin-top:6px}} section{{background:#1d1f2b;border:1px solid #2c2f42;border-radius:12px;padding:20px;margin:18px 0}}
 table.t{{width:100%;border-collapse:collapse}} .t th{{text-align:left;color:#8b8da8;font-size:12px;padding:8px;border-bottom:1px solid #2c2f42}} .t td{{padding:8px;border-bottom:1px solid #23253a}}
-</style></head><body><h1>{html.escape(title)}</h1><div class="muted">Period: {period} &middot; Generated {datetime.utcnow():%Y-%m-%d %H:%M} UTC</div>
+</style></head><body><h1>{html.escape(title)}</h1><div class="muted">Period: {period} &middot; Generated {datetime.now(UTC).replace(tzinfo=None):%Y-%m-%d %H:%M} UTC</div>
 <div class="grid">{card_html}</div>
 <section><h3>Monthly replies</h3>{_svg_bars(list(mon['month']), [float(x) for x in mon['replies']], '#4cc9f0')}</section>
 <section><h3>Reply rate by role</h3>{_svg_bars(list(roles['role']), [float(x) for x in roles['reply_rate']], '#8b7cf6', '%')}</section>
@@ -197,7 +195,7 @@ table.t{{width:100%;border-collapse:collapse}} .t th{{text-align:left;color:#8b8
 
 def export_html(frames, out_dir: Path, **kw) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
-    p = out_dir / f"analytics_report_{datetime.utcnow():%Y%m%d_%H%M%S}.html"
+    p = out_dir / f"analytics_report_{datetime.now(UTC).replace(tzinfo=None):%Y%m%d_%H%M%S}.html"
     p.write_text(render_html_report(frames, **kw), encoding="utf-8")
     return p
 
@@ -206,12 +204,18 @@ def export_pdf(frames, out_dir: Path, start=None, end=None, candidate_id=None) -
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import (
+        Paragraph,
+        SimpleDocTemplate,
+        Spacer,
+        Table,
+        TableStyle,
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
-    p = out_dir / f"analytics_report_{datetime.utcnow():%Y%m%d_%H%M%S}.pdf"
+    p = out_dir / f"analytics_report_{datetime.now(UTC).replace(tzinfo=None):%Y%m%d_%H%M%S}.pdf"
     st = getSampleStyleSheet()
     m = compute_metrics(frames, start, end, candidate_id)
-    story = [Paragraph("Recruitment Outreach Report", st["Title"]), Paragraph(f"Generated {datetime.utcnow():%Y-%m-%d %H:%M} UTC", st["Normal"]), Spacer(1, 12)]
+    story = [Paragraph("Recruitment Outreach Report", st["Title"]), Paragraph(f"Generated {datetime.now(UTC).replace(tzinfo=None):%Y-%m-%d %H:%M} UTC", st["Normal"]), Spacer(1, 12)]
 
     def tbl(df: pd.DataFrame):
         data = [list(df.columns)] + df.astype(str).values.tolist()

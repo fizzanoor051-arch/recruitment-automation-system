@@ -27,7 +27,7 @@ _COMPANY_PATTERNS = (
     re.compile(r"(?im)^\s*(?:company|client|organization)\s*[:\-]\s*(.{2,100})\s*$"),
     re.compile(r"(?im)^\s*(?:at|with)\s+([A-Z][A-Za-z0-9&.,' -]{1,70})(?:\s*[|,].*)?$"),
 )
-_URL_RE = re.compile(r"https?://[^\s)>]+", re.I)
+_URL_RE = re.compile(r"https?://[^\s)>]+", re.IGNORECASE)
 
 
 @dataclass
@@ -173,7 +173,14 @@ def delete_recruiter(s: Session, recruiter_id: str, confirm: bool = False) -> No
 
 
 __all__ = [
-    "RecruiterExtraction", "extract_recruiter_details", "get_source_metadata",
-    "import_extracted_recruiters", "extract_emails", "add_recruiter",
-    "search_recruiters", "delete_recruiter", "validate_email", "normalize_email",
+    "RecruiterExtraction",
+    "add_recruiter",
+    "delete_recruiter",
+    "extract_emails",
+    "extract_recruiter_details",
+    "get_source_metadata",
+    "import_extracted_recruiters",
+    "normalize_email",
+    "search_recruiters",
+    "validate_email",
 ]

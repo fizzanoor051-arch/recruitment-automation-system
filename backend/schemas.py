@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -67,7 +66,7 @@ class CandidateIn(BaseModel):
 class CandidateOut(CandidateIn):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    created_at: Optional[datetime] = None
+    created_at: datetime | None = None
 
 
 class RecruiterIn(BaseModel):
@@ -96,7 +95,7 @@ class JobIn(BaseModel):
     experience_required: str = ""
     url: str = ""
     source: str = "manual"
-    date_posted: Optional[datetime] = None
+    date_posted: datetime | None = None
 
     @field_validator("recruiter_email")
     @classmethod
@@ -107,10 +106,10 @@ class JobIn(BaseModel):
 class OutreachDraftIn(BaseModel):
     candidate_id: str
     recruiter_id: str
-    job_id: Optional[str] = None
+    job_id: str | None = None
     subject: str
     body: str
-    customization_id: Optional[str] = None
+    customization_id: str | None = None
     match_score: float = 0
 
 

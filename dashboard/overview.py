@@ -7,7 +7,19 @@ import pandas as pd
 import streamlit as st
 from sqlalchemy import text
 
-from dashboard.common import ai_manager, db, df_table, friendly_error, gmail_client, goto, kcards, nav_button, page_header, settings
+from dashboard.common import (
+    ai_manager,
+    db,
+    df_table,
+    friendly_error,
+    gmail_client,
+    goto,
+    kcards,
+    nav_button,
+    page_header,
+    section,
+    settings,
+)
 from services import doc_health
 from services.overview_data import load_snapshot, recent_events
 
@@ -108,7 +120,7 @@ def render() -> None:
 
     left, right = st.columns([3, 2])
     with left:
-        st.subheader("Pipeline funnel")
+        section("Pipeline funnel")
         funnel = pd.DataFrame(snap["funnel"])
         if funnel["Count"].sum() == 0:
             st.info("The funnel fills as you add jobs and send outreach.")
@@ -117,24 +129,23 @@ def render() -> None:
                 import plotly.graph_objects as go
                 fig = go.Figure(go.Funnel(y=funnel["Stage"], x=funnel["Count"], textinfo="value+percent initial",
                                           marker={"color": ["#8b7cf6", "#7a8cf2", "#4cc9f0", "#4fd1c5", "#5be3a1", "#ffcf6b", "#ff9f6b"]}))
-                fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                                  height=360, margin={"l": 10, "r": 10, "t": 10, "b": 10})
+                fig.update_layout(height=360, margin={"l": 10, "r": 10, "t": 10, "b": 10})
                 st.plotly_chart(fig, use_container_width=True)
             except ImportError:
                 st.bar_chart(funnel.set_index("Stage"))
     with right:
-        st.subheader("Needs attention")
+        section("Needs attention")
         if not snap["attention"]:
             st.success("Nothing needs attention.")
         for i, it in enumerate(snap["attention"]):
             c1, c2 = st.columns([4, 1])
-            c1.markdown(f"{LEVEL_ICON.get(it['level'], '•')} {it['text']}")
+            c1.markdown(f"<div class='att att-{it['level']}'>{LEVEL_ICON.get(it['level'], '•')} {it['text']}</div>", unsafe_allow_html=True)
             if c2.button("Open", key=f"att{i}"):
                 goto(it["page"])
 
-    st.subheader("Recent activity")
+    section("Recent activity")
     df_table(events, "No outreach activity yet. Add a candidate, a job and a recruiter to begin.")
 
-    st.subheader("Integration health")
+    section("Integration health")
     df_table(_integration_health())
     st.caption(f"Snapshot: {datetime.now().astimezone():%Y-%m-%d %H:%M %Z}")

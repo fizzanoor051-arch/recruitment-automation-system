@@ -6,9 +6,10 @@ import csv
 import io
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any, Iterable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -72,13 +73,13 @@ def _parse_date(value: Any) -> datetime | None:
             number = float(value)
             if number > 10_000_000_000:  # milliseconds
                 number /= 1000
-            dt = datetime.fromtimestamp(number, tz=timezone.utc)
+            dt = datetime.fromtimestamp(number, tz=UTC)
         except (ValueError, OverflowError, OSError):
             return None
     else:
         raw = str(value).strip()
         try:
-            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            dt = datetime.fromisoformat(raw)
         except ValueError:
             dt = None
             for fmt in (
@@ -96,7 +97,7 @@ def _parse_date(value: Any) -> datetime | None:
                 return None
 
     if dt.tzinfo is not None:
-        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        dt = dt.astimezone(UTC).replace(tzinfo=None)
     return dt
 
 
@@ -293,11 +294,11 @@ def _jobtext(job: JobIn) -> str:
 def _date_is_recent(posted: datetime | None, hours: int, now: datetime | None = None) -> bool:
     if posted is None:
         return False
-    current = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    current = now or datetime.now(UTC).replace(tzinfo=None)
     if current.tzinfo is not None:
-        current = current.astimezone(timezone.utc).replace(tzinfo=None)
+        current = current.astimezone(UTC).replace(tzinfo=None)
     if posted.tzinfo is not None:
-        posted = posted.astimezone(timezone.utc).replace(tzinfo=None)
+        posted = posted.astimezone(UTC).replace(tzinfo=None)
     age = current - posted
     return timedelta(0) <= age <= timedelta(hours=hours)
 
@@ -322,7 +323,6 @@ def apply_filters(
     for job in jobs:
         text = _jobtext(job)
         title = normalize_text(job.title)
-        location_and_description = f"{job.location or ''} {job.description or ''}"
 
         if (filters.usa_only or filters.require_us_location) and not is_us_location(
             job.location or "", job.description or ""

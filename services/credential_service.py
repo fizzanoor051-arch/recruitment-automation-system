@@ -13,7 +13,6 @@ from backend import models as m
 from backend import repositories as repo
 from services import secure_store
 
-
 PROVIDERS = ("gemini", "groq", "openrouter")
 
 

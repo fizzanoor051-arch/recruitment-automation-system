@@ -1,7 +1,13 @@
 import base64
 from unittest import mock
 
-from integrations.gmail_client import GmailAuthError, GmailClient, GmailError, GmailQuotaError, build_mime
+from integrations.gmail_client import (
+    GmailAuthError,
+    GmailClient,
+    GmailError,
+    GmailQuotaError,
+    build_mime,
+)
 
 
 def _client(svc):

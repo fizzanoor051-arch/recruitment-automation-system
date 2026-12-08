@@ -10,6 +10,36 @@ from dashboard.common import db, df_table, friendly_error, page_header
 from services import recruiter_manager as rm
 
 
+def _edit_and_history(s, r) -> None:
+    e, h = st.columns(2)
+    if e.toggle("Edit recruiter", key=f"edit_t{r.id}"):
+        with st.form(f"edit_rec_{r.id}"):
+            a, b = st.columns(2)
+            name, email = a.text_input("Name", r.name), b.text_input("Email *", r.email)
+            company, phone = a.text_input("Company", r.company), b.text_input("Phone", r.phone)
+            notes = st.text_area("Notes", r.notes)
+            if st.form_submit_button("Save changes", type="primary"):
+                try:
+                    repo.update_recruiter(s, r.id, name, email, company, phone, notes)
+                    st.success("Recruiter updated (outreach history is unchanged).")
+                    st.rerun()
+                except Exception as exc:  # noqa: BLE001
+                    st.error(friendly_error(exc))
+    if h.toggle("View history", key=f"hist_t{r.id}"):
+        hist = repo.recruiter_history(s, r.id)
+        st.markdown("**Related opportunities**")
+        df_table([{"Title": j.title, "Company": j.company, "Status": j.status, "Source": j.source} for j in hist["jobs"]],
+                 "No opportunities linked to this recruiter.")
+        st.markdown("**Communication history**")
+        rows = []
+        for o in hist["outreach"]:
+            for msg in sorted(o.messages, key=lambda x: x.sent_at or x.created_at):
+                rows.append({"Candidate": o.candidate.full_name, "Job": o.job.title if o.job else "", "Type": f"{msg.direction} {msg.kind}",
+                             "Status": msg.status, "When": f"{(msg.sent_at or msg.created_at):%Y-%m-%d %H:%M}",
+                             "Mode": "test" if msg.test_mode else "live", "Subject": msg.subject})
+        df_table(rows, "No communication with this recruiter yet.")
+
+
 def render() -> None:
     page_header("Recruiters", "Evidence-backed contact directory. Only addresses explicitly present in source text are imported.")
     t_list, t_add, t_extract = st.tabs(["Directory", "Add manually", "Extract from source text"])
@@ -110,6 +140,7 @@ def render() -> None:
                     if r.notes:
                         with st.expander("Notes"):
                             st.text(r.notes)
+                    _edit_and_history(s, r)
                     c1, c2 = st.columns(2)
                     if not r.unsubscribed and c1.button("Mark do-not-contact", key=f"unsub_{r.id}"):
                         repo.mark_unsubscribed(s, r.id)

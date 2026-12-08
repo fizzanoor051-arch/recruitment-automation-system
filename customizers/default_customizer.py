@@ -1,13 +1,19 @@
 """Default customizer: linear resumes and simple table layouts."""
 from __future__ import annotations
 
-from document_processing.docx_parser import column_layout_detected, flatten_paragraphs, max_table_depth
-from document_processing.structure_extractor import (Section, extract_sections, is_protected, split_skill_line)
+from customizers.base_customizer import BaseResumeCustomizer, RewriteResult
+from document_processing.docx_parser import (
+    flatten_paragraphs,
+)
+from document_processing.structure_extractor import (
+    Section,
+    extract_sections,
+    is_protected,
+    split_skill_line,
+)
 from document_processing.style_preserver import set_paragraph_text
 from services.ai_validation import AIContent
 from services.text_utils import norm_ws
-
-from customizers.base_customizer import BaseResumeCustomizer, RewriteResult
 
 REWRITABLE_SECTIONS = ("Professional Summary", "Work Experience", "Project Experience")
 
@@ -72,12 +78,12 @@ class DefaultResumeCustomizer(BaseResumeCustomizer):
                 if len(items) < 2:
                     continue
                 new_items = sorted(items, key=lambda s: order.get(s.lower(), len(order) + items.index(s)))
-                if new_items != items and sorted(new_items) == sorted(items):
-                    if set_paragraph_text(ref.paragraph, label + sep.join(new_items)):
-                        result.applied.append(f"Skills reordered: {label.strip() or 'skills line'}")
+                if (new_items != items and sorted(new_items) == sorted(items)
+                        and set_paragraph_text(ref.paragraph, label + sep.join(new_items))):
+                    result.applied.append(f"Skills reordered: {label.strip() or 'skills line'}")
         return result
 
 
-from customizers.registry import registry  # noqa: E402
+from customizers.registry import registry
 
 registry.register("default", DefaultResumeCustomizer)

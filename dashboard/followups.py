@@ -2,14 +2,21 @@
 from __future__ import annotations
 
 import dataclasses
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 
 import streamlit as st
 from sqlalchemy import select
 
 from backend import models as m
 from backend import repositories as repo
-from dashboard.common import db, df_table, friendly_error, gmail_client, page_header, settings
+from dashboard.common import (
+    db,
+    df_table,
+    friendly_error,
+    gmail_client,
+    page_header,
+    settings,
+)
 from integrations.gmail_client import GmailError
 from services.followup_rules import followup_due_date, is_followup_eligible
 from services.followup_sender import draft_followup, find_due_followups, send_followup
@@ -39,7 +46,6 @@ def _history(s, o) -> None:
 
 
 def _draft_editor(s, msg, cfg, kind_key: str) -> None:
-    o = msg.outreach
     if msg.error:
         st.error(msg.error)
     subj = st.text_input("Subject", msg.subject, key=f"{kind_key}s{msg.id}")
@@ -80,7 +86,7 @@ def render() -> None:
     if top[1].button("🔄 Refresh eligibility", use_container_width=True, key="fu_refresh"):
         st.rerun()
 
-    now = datetime.utcnow()
+    now = datetime.now(UTC).replace(tzinfo=None)
     with db() as s:
         due = find_due_followups(s, now, cfg.followup_wait_days)
         due_ids = {o.id for o, _ in due}

@@ -190,6 +190,4 @@ def is_us_location(location: str, description: str = "") -> bool:
             return True
 
     # Common explicit country suffixes.
-    if re.search(r"\b(united states|usa|us)\s*$", loc):
-        return True
-    return False
+    return bool(re.search(r"\b(united states|usa|us)\s*$", loc))

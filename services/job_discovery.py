@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -24,7 +23,7 @@ from bs4 import BeautifulSoup
 
 from backend.schemas import JobIn
 from config.logging_config import get_logger
-from config.role_config import NON_PERSONAL_EMAIL_PREFIXES, normalize_text
+from config.role_config import NON_PERSONAL_EMAIL_PREFIXES
 from integrations.job_source_adapters import assert_url_allowed
 from services.job_importer import _parse_date
 from services.skill_extractor import extract_skills
@@ -85,7 +84,7 @@ def _walk_jsonld(payload: Any):
 
 
 def _extract_jsonld_job(soup: BeautifulSoup) -> dict | None:
-    for tag in soup.find_all("script", attrs={"type": re.compile("application/ld\\+json", re.I)}):
+    for tag in soup.find_all("script", attrs={"type": re.compile("application/ld\\+json", re.IGNORECASE)}):
         raw = tag.string or tag.get_text()
         if not raw.strip():
             continue
@@ -156,7 +155,7 @@ def _extract_contact_email(text: str) -> str:
     """Return an explicitly published, non-automated email address, if present."""
     try:
         candidates = extract_emails(text or "")
-    except Exception:  # Defensive: malformed page text must not crash the import.
+    except Exception:  # noqa: BLE001  # Defensive: malformed page text must not crash the import.
         candidates = []
 
     for candidate in candidates:
@@ -176,7 +175,7 @@ def _extract_recruiter_name(text: str) -> str:
     """Extract a name only when the page explicitly labels it as a contact."""
     patterns = (
         r"(?im)^\s*(?:recruiter|contact|hiring manager|talent acquisition)\s*:\s*"
-        r"([A-Z][A-Za-z.' -]{2,80})\s*$",
+        + r"([A-Z][A-Za-z.' -]{2,80})\s*$",
         r"(?im)^\s*contact person\s*:\s*([A-Z][A-Za-z.' -]{2,80})\s*$",
     )
     for pattern in patterns:
@@ -386,10 +385,9 @@ def parse_job_text(text: str, *, source: str = "manual_text", url: str = "") -> 
 
     location = ""
     for line in lines:
-        if re.search(r"(?i)\b(remote|united states|USA|U\.S\.|,\s*[A-Z]{2}\b)", line):
-            if len(line) <= 200:
-                location = line
-                break
+        if len(line) <= 200 and re.search(r"(?i)\b(remote|united states|USA|U\.S\.|,\s*[A-Z]{2}\b)", line):
+            location = line
+            break
 
     return JobIn(
         title=title,

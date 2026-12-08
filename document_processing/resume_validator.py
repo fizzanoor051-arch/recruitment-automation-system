@@ -4,10 +4,19 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from document_processing.docx_parser import (count_tables, document_text, flatten_paragraphs, header_footer_text,
-                                              load_docx)
+from document_processing.docx_parser import (
+    count_tables,
+    document_text,
+    flatten_paragraphs,
+    header_footer_text,
+    load_docx,
+)
 from document_processing.pdf_parser import pdf_page_count
-from document_processing.structure_extractor import DATE_RE, extract_sections, split_skill_line
+from document_processing.structure_extractor import (
+    DATE_RE,
+    extract_sections,
+    split_skill_line,
+)
 from document_processing.style_preserver import compare_formatting
 from services.skill_extractor import extract_skills
 from services.text_utils import norm_ws, numbers_in

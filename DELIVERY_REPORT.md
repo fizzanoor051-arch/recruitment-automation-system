@@ -1,4 +1,4 @@
-# Delivery report (session 2)
+# Delivery report (sessions 2 + 3, cumulative)
 
 ## What was and was NOT verified
 The sandbox has no internet, so Streamlit, SQLAlchemy and pytest could not be installed.
@@ -41,3 +41,46 @@ Approve/Reject, export), Recruiters (edit, history, preview-extraction flow), Re
 approve version), AI Customization layout (match breakdown, evidence), Email Outreach (Check Claims, Send Test button flow, preview with
 CC/BCC), CC/BCC/signature/send-delay enforcement in the sender, resume-version & audit tables, DOCX "could not open" fix,
 and a real Streamlit end-to-end run.
+
+
+---
+# Session 3 additions (second master prompt)
+## Executed here and passing (stand-in runner, no pytest): 27 tests
+test_analytics_extra (8), test_followup_skip (2), test_job_filter_explain (7), test_send_policy (4), test_resume_versions (6, real python-docx).
+## Compile-checked only (never executed; need your `streamlit run` + `pytest`)
+dashboard/job_review.py, outreach.py, resume_studio.py, recruiters.py, candidates.py, backend/repositories.py additions,
+services/gmail_sender.py changes, cli.py, main.py.
+
+## New / changed
+- services/job_filter_explain.py (new): every failure reason per job; unknown vs non-US location; bench/hotlist/candidate-marketing
+  posts always rejected; missing date never "recent". dashboard/job_review.py (new) = new tab "Qualify & review" in Job Opportunities:
+  Run Filters (saved), View Filter Reasons, Calculate Match, Approve, Reject (reason required), Open Source, Export CSV.
+- services/send_policy.py (new) + gmail_sender.py: signature appended, CC/BCC applied ONLY on live sends (never in test mode),
+  send-delay enforced between live sends; integrations/gmail_client.build_mime gained cc/bcc.
+- dashboard/outreach.py: Preview (recipient/CC/BCC/subject/body/attachment), Check claims, Regenerate, Send TEST email,
+  Discard (kept for audit), live sending needs typing SEND.
+- services/resume_versions.py (new) + dashboard/resume_studio.py: upload, parsing report, version picker, word-level highlighted
+  compare, per-change Reject -> new version, manual edit -> new version (re-validated), Approve / Reject version, DOCX/PDF download.
+  A rejected version cannot be approved. Original files are never modified.
+- document_processing/docx_parser.py: DOCX open failure fixed for templates/macro/other content types (repaired in memory);
+  encrypted/OLE files now get an explicit password message.
+- Recruiters: Edit + View history. Candidates: new Profile tab (resumes, linked jobs, recruiters, history, performance).
+- cli.py + main.py: check-config, candidates, import-jobs, filter, drafts, sync, followups, analytics.
+- README (Windows setup, CLI, metric formulas), .env.example (send limits, CC/BCC, signature).
+
+## Still NOT done
+Integrations page rework (test send, per-provider key/model/test, document-conversion test buttons, revoke token); Settings: timezone,
+data retention, fallback provider, max follow-ups >1 (rules still allow one follow-up); resume-version/audit DB tables and Alembic
+migration (versions use existing tables); candidate target-role/exclusion-term manager; CSV/JSON field-mapping UI; scheduled
+Playwright workflows; end-to-end test; coverage number; a real Streamlit run.
+Possible bug to check: job_importer.assessment_filters() requires keywords like "bench"/"hotlist" while the new explainer rejects them.
+
+
+---
+# Session 4: UI/UX redesign
+New dashboard/theme.py (aurora dark theme: glass KPI cards with accent bars + hover lift, gradient primary buttons with glow, pill tabs,
+rounded inputs with focus ring, card expanders, styled alerts/tables/uploader, animated page fade-in, branded sidebar with pill navigation,
+pulsing TEST/LIVE chip, Gmail/AI status footer, page headers with icon chips, styled "Needs attention" rows, empty-state cards, Plotly colour theme).
+Also .streamlit/config.toml (dark base theme). common.py/app.py/overview.py/analytics_page.py wired to it; no business logic changed.
+NOT visually verified: the sandbox has no browser or Streamlit, so the look was never rendered. CSS targets Streamlit's data-testid selectors
+(tested for balanced braces only); if a Streamlit update renames one, that element just falls back to default styling.

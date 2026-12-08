@@ -1,7 +1,7 @@
 """Follow-up discovery, drafting (threaded) and sending (always user-approved)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ from services.gmail_sender import SendResult, send_message
 
 def find_due_followups(session: Session, now: datetime | None = None, wait_days: int | None = None,
                        candidate_id: str | None = None) -> list[tuple[m.OutreachRecord, datetime]]:
-    now = now or datetime.utcnow()
+    now = now or datetime.now(UTC).replace(tzinfo=None)
     wait = wait_days if wait_days is not None else get_settings().followup_wait_days
     q = select(m.OutreachRecord).where(m.OutreachRecord.status.in_(["sent", "delivered"]))
     if candidate_id:
@@ -33,7 +33,7 @@ def draft_followup(session: Session, outreach_id: str) -> m.EmailMessage:
     o = session.get(m.OutreachRecord, outreach_id)
     if o is None:
         raise repo.NotFoundError("Outreach not found")
-    ok, reason = is_followup_eligible(o, datetime.utcnow(), get_settings().followup_wait_days)
+    ok, reason = is_followup_eligible(o, datetime.now(UTC).replace(tzinfo=None), get_settings().followup_wait_days)
     if not ok:
         raise PermissionError(f"Follow-up not allowed: {reason}")
     first = next((x for x in o.messages if x.kind == "initial"), None)

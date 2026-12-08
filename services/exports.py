@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
-from typing import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 RECRUITER_COLUMNS = ["Name", "Email", "Company", "Phone", "Status", "Source", "Source URL", "Has outreach"]
 

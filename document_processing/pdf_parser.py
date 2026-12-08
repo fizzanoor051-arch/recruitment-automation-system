@@ -34,7 +34,7 @@ def read_pdf(path: str | Path) -> PdfContent:
             try:
                 if not reader.decrypt(""):
                     raise InvalidResumeError("The PDF is password-protected.")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 raise InvalidResumeError("The PDF is password-protected.") from exc
         pages = [(pg.extract_text() or "") for pg in reader.pages]
     except InvalidResumeError:

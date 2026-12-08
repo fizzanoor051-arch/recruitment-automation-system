@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, Union
 
 from docx import Document
 from docx.oxml.ns import qn
@@ -23,14 +23,64 @@ def load_docx(path: str | Path):
     if p.suffix.lower() != ".docx":
         raise InvalidResumeError("Not a .docx file.")
     if not zipfile.is_zipfile(p):
+        with p.open("rb") as fh:
+            head = fh.read(8)
+        if head.startswith(b"\xd0\xcf\x11\xe0"):
+            raise InvalidResumeError("This file is an old-format or password-protected Word file (OLE container). "
+                                     "Remove the password or save it as a normal .docx and upload it again.")
         raise InvalidResumeError("The file is not a valid DOCX document (corrupted or wrong format).")
     try:
         return Document(str(p))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
+        repaired = _open_with_content_type_repair(p)
+        if repaired is not None:
+            return repaired
+        if _is_encrypted_package(p):
+            raise InvalidResumeError("This DOCX is encrypted or password-protected. Remove the password and upload it again.") from exc
         raise InvalidResumeError("Could not open the DOCX file. It may be corrupted or password-protected.") from exc
 
 
-def iter_block_items(parent) -> Iterator[Union[Paragraph, Table]]:
+def _is_encrypted_package(p: Path) -> bool:
+    try:
+        with zipfile.ZipFile(p) as z:
+            names = set(z.namelist())
+        return "EncryptedPackage" in names or "EncryptionInfo" in names
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_DOC_MAIN = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+_ALT_MAIN = ("application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+             "application/vnd.ms-word.document.macroEnabled.main+xml",
+             "application/vnd.ms-word.template.macroEnabledTemplate.main+xml")
+
+
+def _open_with_content_type_repair(p: Path):
+    """Templates (.dotx renamed .docx), macro-enabled files and some exporters declare a different main content type,
+    which python-docx rejects. Re-read the package in memory with the standard type; the original file is never modified."""
+    import io
+    try:
+        with zipfile.ZipFile(p) as zin:
+            names = zin.namelist()
+            if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+                return None
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zout:
+                for info in zin.infolist():
+                    data = zin.read(info.filename)
+                    if info.filename == "[Content_Types].xml":
+                        text = data.decode("utf-8", errors="replace")
+                        for alt in _ALT_MAIN:
+                            text = text.replace(alt, _DOC_MAIN)
+                        data = text.encode("utf-8")
+                    zout.writestr(info, data)
+        buf.seek(0)
+        return Document(buf)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def iter_block_items(parent) -> Iterator[Paragraph | Table]:
     """Yield paragraphs and tables of a Document or table cell in document order."""
     if isinstance(parent, _Cell):
         elm = parent._tc

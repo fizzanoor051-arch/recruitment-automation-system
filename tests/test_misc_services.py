@@ -2,8 +2,6 @@
 import json
 from unittest import mock
 
-import pytest
-
 
 def test_feed_adapter_parses_json_with_field_map_and_blocks_linkedin():
     from integrations.job_source_adapters import (

@@ -1,19 +1,28 @@
 """Human-reviewed email outreach dashboard: draft, approve, test/send and history."""
 from __future__ import annotations
 
-from datetime import datetime
+import dataclasses
+from datetime import UTC, datetime
 
 import streamlit as st
 from sqlalchemy import select
 
 from backend import models as m
 from backend import repositories as repo
-from dashboard.common import db, df_table, friendly_error, gmail_client, page_header, settings
+from dashboard.common import (
+    db,
+    df_table,
+    friendly_error,
+    gmail_client,
+    page_header,
+    settings,
+)
 from integrations.gmail_client import GmailError
 from services.email_generator import check_email_claims, generate_initial_email
-from services.gmail_sender import send_message
 from services.followup_rules import display_status
+from services.gmail_sender import send_message
 from services.job_matcher import match_candidate_to_job
+from services.send_policy import apply_signature, clean_addresses
 
 
 def _send_button(session, message: m.EmailMessage, cfg, key_suffix: str) -> None:
@@ -25,7 +34,11 @@ def _send_button(session, message: m.EmailMessage, cfg, key_suffix: str) -> None
         "I reviewed the recipient, subject, body and attachment and authorize this send.",
         key=f"send_confirm_{message.id}_{key_suffix}",
     )
-    if st.button("Send approved email", type="primary", disabled=not confirm,
+    live_ok = True
+    if not cfg.email_test_mode:
+        typed = st.text_input("LIVE MODE: type SEND to confirm this goes to a real recruiter", key=f"live_{message.id}_{key_suffix}")
+        live_ok = typed.strip() == "SEND"
+    if st.button("Send approved email", type="primary", disabled=not (confirm and live_ok),
                   key=f"send_btn_{message.id}_{key_suffix}"):
         try:
             result = send_message(session, gmail_client(), message.id, cfg)
@@ -103,7 +116,7 @@ def _render_new_draft(cfg) -> None:
                     st.error("Draft cannot be saved for outreach while it contains unverified skill claims.")
                 else:
                     try:
-                        record, message = repo.create_outreach_draft(
+                        _, message = repo.create_outreach_draft(
                             session, candidate.id, recruiter.id, job.id,
                             subject.strip(), body.strip(),
                             customization.id if customization else None,
@@ -114,6 +127,60 @@ def _render_new_draft(cfg) -> None:
                         st.session_state.pop(f"{state_key}_subject", None)
                     except Exception as exc:  # noqa: BLE001
                         st.error(friendly_error(exc))
+
+
+def _attachment_label(session, message) -> str:
+    c = message.outreach.customization_id if message.outreach else None
+    if not c:
+        return "No attachment"
+    cust = session.get(m.ResumeCustomization, c)
+    if cust is None:
+        return "Attachment record missing"
+    path = cust.output_pdf_path or cust.output_docx_path
+    state = "approved" if cust.approved else "NOT approved (sending blocked)"
+    return f"{path.split('/')[-1].split(chr(92))[-1] if path else 'no generated file'} - {state}"
+
+
+def _extra_actions(session, message, cfg, subject: str, body: str, issues: list[str]) -> None:
+    """Preview, Check Claims, Regenerate, Send TEST, Reject/Discard for one queued message."""
+    outreach = message.outreach
+    c = st.columns(5)
+    if c[0].toggle("Preview", key=f"pv_{message.id}"):
+        real_to = outreach.recruiter.email
+        shown_to = cfg.email_test_address if cfg.email_test_mode else real_to
+        cc = [] if cfg.email_test_mode else clean_addresses(cfg.default_cc, {shown_to})
+        bcc = [] if cfg.email_test_mode else clean_addresses(cfg.default_bcc, {shown_to, *cc})
+        with st.container(border=True):
+            st.markdown(f"**To:** {shown_to or '(no test address configured)'}" + (f"  \n*(real recruiter: {real_to})*" if cfg.email_test_mode else ""))
+            st.markdown(f"**CC:** {', '.join(cc) or '-'}  \n**BCC:** {', '.join(bcc) or '-'}")
+            st.markdown(f"**Subject:** {subject}")
+            st.text(apply_signature(body, cfg.email_signature))
+            st.caption(f"Attachment: {_attachment_label(session, message)}")
+    if c[1].button("Check claims", key=f"cc_{message.id}"):
+        problems = check_email_claims(body, outreach.candidate)
+        if problems:
+            for p in problems:
+                st.error(p)
+        else:
+            st.success("No unverified technology claims found against the candidate's verified skills.")
+            st.caption("This check covers technologies only; read the text for employers, titles and metrics yourself.")
+    if message.kind == "initial" and c[2].button("Regenerate", key=f"rg_{message.id}"):
+        d = generate_initial_email(outreach.candidate, outreach.recruiter, outreach.job or {"title": "", "company": ""})
+        message.subject, message.body, message.approved, message.approved_at = d.subject, d.body, False, None
+        st.rerun()
+    if c[3].button("Send TEST email", key=f"tst_{message.id}", disabled=not message.approved,
+                   help="Routes only to the configured test address, whatever the mode setting."):
+        try:
+            res = send_message(session, gmail_client(), message.id, dataclasses.replace(cfg, email_test_mode=True))
+            (st.success if res.ok else st.error)(res.message + (f" Recipient: {res.recipient}" if res.recipient else ""))
+        except (PermissionError, GmailError, ValueError) as exc:
+            st.error(friendly_error(exc))
+    if c[4].button("Discard draft", key=f"dc_{message.id}"):
+        try:
+            repo.discard_message(session, message.id)
+            st.rerun()
+        except ValueError as exc:
+            st.error(str(exc))
 
 
 def _render_review_queue(cfg) -> None:
@@ -159,6 +226,7 @@ def _render_review_queue(cfg) -> None:
                     st.success("Edits saved. Approval is required again.")
                     st.rerun()
                 st.caption(f"To: {recipient} | Candidate: {candidate_name} | Job: {job_title}")
+                _extra_actions(session, message, cfg, subject, body, issues)
                 _send_button(session, message, cfg, "queue")
 
 
@@ -174,7 +242,7 @@ def _render_history(cfg) -> None:
                 "Recruiter": outreach.recruiter.email if outreach.recruiter else "",
                 "Company": outreach.recruiter.company if outreach.recruiter else "",
                 "Job": outreach.job.title if outreach.job else "",
-                "Status": display_status(outreach, datetime.utcnow(), cfg.followup_wait_days),
+                "Status": display_status(outreach, datetime.now(UTC).replace(tzinfo=None), cfg.followup_wait_days),
                 "Match": outreach.match_score,
                 "Sent at": outreach.sent_at,
                 "Replied at": outreach.replied_at,

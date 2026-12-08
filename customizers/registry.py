@@ -3,8 +3,7 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass
 
 from config.logging_config import get_logger
 
@@ -45,7 +44,7 @@ class CustomizerRegistry:
         e = self._entries[key]
         e.candidate_ids = tuple(set(e.candidate_ids) | {candidate_id})
 
-    def select(self, candidate_id: Optional[str] = None, customizer_key: str = "auto", template_id: str = "",
+    def select(self, candidate_id: str | None = None, customizer_key: str = "auto", template_id: str = "",
                document=None):
         """Return (customizer_instance, reason). Order: explicit key -> candidate mapping -> template id ->
         structure detection -> default. Always logs the choice."""

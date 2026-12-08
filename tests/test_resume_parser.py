@@ -1,10 +1,20 @@
 import tempfile
 from pathlib import Path
 
-from document_processing.docx_parser import (InvalidResumeError, count_tables, flatten_paragraphs, load_docx,
-                                             max_table_depth)
+from document_processing.docx_parser import (
+    InvalidResumeError,
+    count_tables,
+    flatten_paragraphs,
+    load_docx,
+    max_table_depth,
+)
 from document_processing.pdf_parser import read_pdf
-from document_processing.structure_extractor import extract_sections, heading_name, is_protected, split_skill_line
+from document_processing.structure_extractor import (
+    extract_sections,
+    heading_name,
+    is_protected,
+    split_skill_line,
+)
 from document_processing.style_preserver import set_paragraph_text
 from tests import helpers as h
 

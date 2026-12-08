@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 _EMAIL_FIND = re.compile(r"[A-Za-z0-9._%+\-']+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
-_NOREPLY = re.compile(r"^(no[-_.]?reply|donotreply|do[-_.]not[-_.]reply)@", re.I)
+_NOREPLY = re.compile(r"^(no[-_.]?reply|donotreply|do[-_.]not[-_.]reply)@", re.IGNORECASE)
 
 
 def extract_emails(text: str) -> list[str]:

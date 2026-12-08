@@ -1,8 +1,13 @@
 from datetime import datetime, timedelta
 
 from services.followup_rules import is_followup_eligible
-from services.reply_matching import (classify_inbound, detect_unsubscribe, extract_address, match_inbound,
-                                     normalize_subject)
+from services.reply_matching import (
+    classify_inbound,
+    detect_unsubscribe,
+    extract_address,
+    match_inbound,
+    normalize_subject,
+)
 
 NOW = datetime(2026, 12, 20, 12, 0)
 

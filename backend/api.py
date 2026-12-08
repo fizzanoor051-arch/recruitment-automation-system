@@ -1,3 +1,4 @@
+
 """Optional REST API (FastAPI).  uvicorn backend.api:app --reload
 
 Protected with an API key (header X-API-Key == ADMIN_PASSWORD). If ADMIN_PASSWORD is empty the API only accepts
@@ -6,14 +7,14 @@ requests from localhost clients.
 from __future__ import annotations
 
 import hmac
-from typing import Optional
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from backend import models as m
 from backend import repositories as repo
-from backend.database import check_connection, get_engine, init_db, make_session_factory
+from backend.database import check_connection, init_db, make_session_factory
 from backend.schemas import CandidateIn, CandidateOut, JobIn, MatchResult, RecruiterIn
 from config.logging_config import get_logger
 from config.settings import get_settings
@@ -41,7 +42,7 @@ def get_session():
         s.close()
 
 
-def auth(request: Request, x_api_key: Optional[str] = Header(default=None)) -> None:
+def auth(request: Request, x_api_key: str | None = Header(default=None)) -> None:
     pw = get_settings().admin_password
     if pw:
         if not x_api_key or not hmac.compare_digest(x_api_key.encode(), pw.encode()):
@@ -53,12 +54,14 @@ def auth(request: Request, x_api_key: Optional[str] = Header(default=None)) -> N
 @app.exception_handler(repo.DuplicateError)
 async def _dup(_, exc):
     from fastapi.responses import JSONResponse
+
     return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
 @app.exception_handler(repo.NotFoundError)
 async def _nf(_, exc):
     from fastapi.responses import JSONResponse
+
     return JSONResponse(status_code=404, content={"detail": str(exc)})
 
 
@@ -69,41 +72,53 @@ def health():
 
 
 @app.get("/candidates", response_model=list[CandidateOut], dependencies=[Depends(auth)])
-def list_candidates(s: Session = Depends(get_session)):
+def list_candidates(s: Annotated[Session, Depends(get_session)]):
     return repo.list_candidates(s)
 
 
 @app.post("/candidates", response_model=CandidateOut, status_code=201, dependencies=[Depends(auth)])
-def create_candidate(body: CandidateIn, s: Session = Depends(get_session)):
+def create_candidate(body: CandidateIn, s: Annotated[Session, Depends(get_session)]):
     return repo.create_candidate(s, body)
 
 
 @app.put("/candidates/{cid}", response_model=CandidateOut, dependencies=[Depends(auth)])
-def update_candidate(cid: str, body: CandidateIn, s: Session = Depends(get_session)):
+def update_candidate(
+    cid: str,
+    body: CandidateIn,
+    s: Annotated[Session, Depends(get_session)],
+):
     return repo.update_candidate(s, cid, body)
 
 
 @app.delete("/candidates/{cid}", status_code=204, dependencies=[Depends(auth)])
-def delete_candidate(cid: str, confirm: bool = False, s: Session = Depends(get_session)):
+def delete_candidate(
+    cid: str,
+    confirm: bool = False,
+    s: Annotated[Session, Depends(get_session)] = None,
+):
     try:
         repo.delete_candidate(s, cid, confirm=confirm)
     except PermissionError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.post("/jobs", status_code=201, dependencies=[Depends(auth)])
-def add_job(body: JobIn, s: Session = Depends(get_session)):
+def add_job(body: JobIn, s: Annotated[Session, Depends(get_session)]):
     job, created = repo.add_job(s, body)
     return {"id": job.id, "created": created}
 
 
 @app.post("/recruiters", status_code=201, dependencies=[Depends(auth)])
-def add_recruiter(body: RecruiterIn, s: Session = Depends(get_session)):
+def add_recruiter(body: RecruiterIn, s: Annotated[Session, Depends(get_session)]):
     return {"id": repo.create_recruiter_strict(s, body).id}
 
 
 @app.get("/match", response_model=MatchResult, dependencies=[Depends(auth)])
-def match(candidate_id: str, job_id: str, s: Session = Depends(get_session)):
+def match(
+    candidate_id: str,
+    job_id: str,
+    s: Annotated[Session, Depends(get_session)],
+):
     job = s.get(m.JobOpportunity, job_id)
     if not job:
         raise HTTPException(404, "Job not found")
@@ -111,5 +126,8 @@ def match(candidate_id: str, job_id: str, s: Session = Depends(get_session)):
 
 
 @app.get("/analytics", dependencies=[Depends(auth)])
-def analytics(candidate_id: Optional[str] = None, s: Session = Depends(get_session)):
+def analytics(
+    candidate_id: str | None = None,
+    s: Annotated[Session, Depends(get_session)] = None,
+):
     return compute_metrics(load_frames(s), candidate_id=candidate_id)

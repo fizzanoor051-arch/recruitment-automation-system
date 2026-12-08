@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from string import Formatter
 from typing import Any
 
@@ -209,6 +208,9 @@ def check_email_claims(body: str, candidate: Any) -> list[str]:
 
 
 __all__ = [
-    "EmailDraft", "verified_overlap", "generate_initial_email",
-    "generate_followup_email", "check_email_claims",
+    "EmailDraft",
+    "check_email_claims",
+    "generate_followup_email",
+    "generate_initial_email",
+    "verified_overlap",
 ]

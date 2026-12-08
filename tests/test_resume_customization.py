@@ -6,14 +6,22 @@ import requests
 
 from customizers.registry import UnsupportedLayoutError
 from document_processing.docx_parser import flatten_paragraphs, load_docx
-from document_processing.style_preserver import snapshot_formatting
 from integrations.ai_base import AIAuthError, AIProviderError
 from integrations.ai_manager import AIManager, NoAIProviderError
 from integrations.gemini_client import GeminiClient
 from integrations.groq_client import GroqClient
 from integrations.openrouter_client import OpenRouterClient
-from services.ai_validation import AIResponseError, parse_json_text, validate_ai_response
-from services.file_security import UploadError, resolve_inside, safe_filename, validate_resume_upload
+from services.ai_validation import (
+    AIResponseError,
+    parse_json_text,
+    validate_ai_response,
+)
+from services.file_security import (
+    UploadError,
+    resolve_inside,
+    safe_filename,
+    validate_resume_upload,
+)
 from services.resume_customizer import compare_documents, customize_resume
 from tests import helpers as h
 

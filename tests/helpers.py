@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Pt, RGBColor, Inches
+from docx.shared import Inches, Pt, RGBColor
 
 SUMMARY = ("Software engineer with 6 years of experience building web applications using Python and Django, "
            "with strong delivery of REST APIs and cloud deployments on AWS.")

@@ -8,7 +8,7 @@ from __future__ import annotations
 import email
 import imaplib
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from email.header import decode_header, make_header
 from email.utils import parsedate_to_datetime
 
@@ -19,7 +19,12 @@ from backend import models as m
 from backend import repositories as repo
 from config.logging_config import get_logger
 from config.settings import Settings, get_settings
-from services.reply_matching import classify_inbound, detect_unsubscribe, extract_address, match_inbound
+from services.reply_matching import (
+    classify_inbound,
+    detect_unsubscribe,
+    extract_address,
+    match_inbound,
+)
 
 log = get_logger(__name__)
 
@@ -73,7 +78,7 @@ def apply_events(session: Session, events: list[dict], report: SyncReport | None
                 report.bounces += 1
             continue
         if ev["kind"] == "reply":
-            added = repo.mark_replied(session, oid, ev.get("date") or datetime.utcnow(), ev.get("message_id", ""),
+            added = repo.mark_replied(session, oid, ev.get("date") or datetime.now(UTC).replace(tzinfo=None), ev.get("message_id", ""),
                                       ev.get("thread_id", ""), ev.get("subject", ""), ev.get("body", ""), ev.get("from", ""))
             if added:
                 report.replies += 1
@@ -141,7 +146,7 @@ def fetch_imap_headers(settings: Settings | None = None, since_days: int = 30, i
     try:
         conn.login(s.imap_user, s.imap_password)
         conn.select("INBOX", readonly=True)                       # read-only: server rejects any modification
-        since = (datetime.utcnow() - timedelta(days=since_days)).strftime("%d-%b-%Y")
+        since = (datetime.now(UTC).replace(tzinfo=None) - timedelta(days=since_days)).strftime("%d-%b-%Y")
         _, data = conn.search(None, f'(SINCE "{since}")')
         for num in (data[0] or b"").split():
             _, msg_data = conn.fetch(num, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID IN-REPLY-TO REFERENCES DATE AUTO-SUBMITTED)])")
@@ -156,8 +161,8 @@ def fetch_imap_headers(settings: Settings | None = None, since_days: int = 30, i
     finally:
         try:
             conn.logout()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:  
+            log.debug("IMAP logout failed", exc_info=True)
     return out
 
 

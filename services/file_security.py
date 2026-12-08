@@ -59,7 +59,7 @@ def validate_resume_upload(filename: str, data: bytes, max_mb: int | None = None
 
 
 def store_resume(candidate_id: str, filename: str, data: bytes) -> Path:
-    ext = validate_resume_upload(filename, data)
+    validate_resume_upload(filename, data)
     cand_dir = get_settings().upload_dir / re.sub(r"[^A-Za-z0-9]", "", candidate_id)
     cand_dir.mkdir(parents=True, exist_ok=True)
     dest = resolve_inside(cand_dir, f"{uuid.uuid4().hex[:8]}_{safe_filename(filename)}")

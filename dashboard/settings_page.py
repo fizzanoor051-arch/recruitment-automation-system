@@ -6,7 +6,14 @@ from backend import repositories as repo
 from backend.database import check_connection
 from config.settings import get_settings
 from customizers.customizer_registry import registry
-from dashboard.common import ai_manager, db, df_table, friendly_error, gmail_client, page_header, settings
+from dashboard.common import (
+    ai_manager,
+    db,
+    df_table,
+    friendly_error,
+    gmail_client,
+    page_header,
+)
 from document_processing.document_converter import available_backends
 from integrations.gmail_client import GmailError
 from services import credential_service as creds

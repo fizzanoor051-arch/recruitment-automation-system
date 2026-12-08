@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Optional
 
-_BOUNCE_FROM = re.compile(r"mailer-daemon|postmaster|mail delivery subsystem", re.I)
-_BOUNCE_SUBJ = re.compile(r"delivery status notification|undeliverable|delivery failure|failure notice|returned mail|mail delivery failed", re.I)
-_AUTO_SUBJ = re.compile(r"^(automatic reply|auto[- ]?reply|out of office|autoreply)", re.I)
-_UNSUB = re.compile(r"\b(unsubscribe|remove me|stop (emailing|contacting|sending)|do not contact|don'?t contact|take me off)\b", re.I)
+_BOUNCE_FROM = re.compile(r"mailer-daemon|postmaster|mail delivery subsystem", re.IGNORECASE)
+_BOUNCE_SUBJ = re.compile(r"delivery status notification|undeliverable|delivery failure|failure notice|returned mail|mail delivery failed", re.IGNORECASE)
+_AUTO_SUBJ = re.compile(r"^(automatic reply|auto[- ]?reply|out of office|autoreply)", re.IGNORECASE)
+_UNSUB = re.compile(r"\b(unsubscribe|remove me|stop (emailing|contacting|sending)|do not contact|don'?t contact|take me off)\b", re.IGNORECASE)
 _ADDR = re.compile(r"[\w.+'\-]+@[\w.\-]+\.[A-Za-z]{2,}")
 
 
@@ -19,7 +18,7 @@ def extract_address(header_value: str) -> str:
 def normalize_subject(subject: str) -> str:
     s = (subject or "").strip()
     while True:
-        n = re.sub(r"^(re|fw|fwd)\s*:\s*", "", s, flags=re.I)
+        n = re.sub(r"^(re|fw|fwd)\s*:\s*", "", s, flags=re.IGNORECASE)
         if n == s:
             break
         s = n
@@ -48,7 +47,7 @@ def _ids(value: str) -> set[str]:
     return set(re.findall(r"<[^>]+>", value or ""))
 
 
-def match_inbound(inbound: dict, index: list[dict]) -> Optional[str]:
+def match_inbound(inbound: dict, index: list[dict]) -> str | None:
     """inbound: {thread_id, headers{from,subject,in-reply-to,references}}.
     index: [{id, thread_id, rfc_ids:set[str], recruiter_email, subject}]. Returns outreach id or None.
     Priority: Gmail thread > In-Reply-To/References > (sender == recruiter AND same normalized subject)."""

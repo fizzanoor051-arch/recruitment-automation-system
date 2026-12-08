@@ -99,9 +99,9 @@ def compare_formatting(original, modified) -> list[str]:
             issues.append(f"Paragraph {i}: paragraph formatting changed")
         elif ra.text == rb.text and fa.runs != fb.runs:
             issues.append(f"Paragraph {i}: run formatting changed")
-        elif ra.text != rb.text and fa.runs and fb.runs:
-            if {(x[0], x[1], x[5]) for x in fa.runs} != {(x[0], x[1], x[5]) for x in fb.runs}:
-                issues.append(f"Paragraph {i}: font/size/color of rewritten text differs from original")
+        elif (ra.text != rb.text and fa.runs and fb.runs
+              and {(x[0], x[1], x[5]) for x in fa.runs} != {(x[0], x[1], x[5]) for x in fb.runs}):
+            issues.append(f"Paragraph {i}: font/size/color of rewritten text differs from original")
     return issues
 
 

@@ -49,9 +49,46 @@ def _form(prefix: str, c=None) -> dict | None:
         return None
 
 
+def _profile(s, options: dict) -> None:
+    """Full read-only profile: details, resumes, linked jobs, recruiters contacted, email history, performance."""
+    from sqlalchemy import select
+
+    from backend import models as m
+    if not options:
+        st.info("Add a candidate first.")
+        return
+    cand = repo.get_candidate(s, options[st.selectbox("Candidate", list(options), key="profile_sel")])
+    a, b = st.columns(2)
+    a.markdown(f"**{cand.full_name}**  \n{cand.email} · {cand.phone or 'no phone'}  \n{cand.current_location or 'location not set'}")
+    b.markdown(f"Primary role: **{cand.primary_role or '-'}**  \nTarget roles: {', '.join(cand.additional_roles or []) or '-'}  \n"
+               f"Experience: {cand.years_experience:g} yrs · Work authorization: {cand.work_authorization or '-'} · Availability: {cand.availability or '-'}  \n"
+               f"Status: `{cand.status}`")
+    st.markdown("**Skills:** " + (", ".join(cand.skills or []) or "none recorded"))
+    st.markdown("**Resumes**")
+    df_table([{"File": r.original_filename, "Format": r.file_format, "Role": r.assigned_role, "Primary": "yes" if r.is_default else "",
+               "Added": f"{r.created_at:%Y-%m-%d}"} for r in cand.resumes], "No resumes uploaded.")
+    outs = list(s.scalars(select(m.OutreachRecord).where(m.OutreachRecord.candidate_id == cand.id).order_by(m.OutreachRecord.created_at.desc())))
+    st.markdown("**Linked jobs and recruiters contacted**")
+    df_table([{"Job": o.job.title if o.job else "", "Company": o.job.company if o.job else "", "Recruiter": o.recruiter.email,
+               "Status": o.status, "Match": o.match_score, "Sent": f"{o.sent_at:%Y-%m-%d}" if o.sent_at else "",
+               "Replied": f"{o.replied_at:%Y-%m-%d}" if o.replied_at else ""} for o in outs], "No outreach for this candidate yet.")
+    sent = [o for o in outs if o.sent_at]
+    replied = [o for o in sent if o.replied_at]
+    st.markdown("**Performance**")
+    st.caption(f"{len(outs)} outreach record(s), {len(sent)} sent, {len(replied)} replied"
+               + (f" ({100 * len(replied) / len(sent):.1f}% reply rate over {len(sent)} sent)" if sent else " (no sent emails yet)"))
+    st.markdown("**Email history, replies and follow-ups**")
+    rows = []
+    for o in outs:
+        for msg in sorted(o.messages, key=lambda x: x.sent_at or x.created_at):
+            rows.append({"When": f"{(msg.sent_at or msg.created_at):%Y-%m-%d %H:%M}", "Recruiter": o.recruiter.email,
+                         "Type": f"{msg.direction} {msg.kind}", "Status": msg.status, "Subject": msg.subject})
+    df_table(rows, "No messages yet.")
+
+
 def render() -> None:
     page_header("Candidates", "Manage candidate profiles, resumes and role assignments")
-    tab_list, tab_add, tab_edit, tab_resumes, tab_hist = st.tabs(["All candidates", "Add", "Edit / Delete", "Resumes", "History"])
+    tab_list, tab_add, tab_edit, tab_resumes, tab_hist, tab_profile = st.tabs(["All candidates", "Add", "Edit / Delete", "Resumes", "History", "Profile"])
     with db() as s:
         cands = repo.list_candidates(s)
         options = {f"{c.full_name} ({c.email})": c.id for c in cands}
@@ -145,3 +182,5 @@ def render() -> None:
                 cand = repo.get_candidate(s, cid)
                 df_table([{"Recruiter": o.recruiter.email, "Job": o.job.title if o.job else "", "Status": o.status,
                            "Sent": o.sent_at, "Replied": o.replied_at} for o in cand.outreach], "No outreach yet.")
+        with tab_profile:
+            _profile(s, options)

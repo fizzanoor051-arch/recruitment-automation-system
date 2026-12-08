@@ -11,10 +11,14 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
-from document_processing.docx_parser import (ParagraphRef, column_layout_detected, flatten_paragraphs, max_table_depth)
+from document_processing.docx_parser import (
+    column_layout_detected,
+    flatten_paragraphs,
+    max_table_depth,
+)
 from document_processing.resume_validator import ValidationReport, validate_documents
 from document_processing.structure_extractor import Section
-from document_processing.style_preserver import compare_formatting, snapshot_formatting
+from document_processing.style_preserver import compare_formatting
 from services.ai_validation import AIContent
 
 

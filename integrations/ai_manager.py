@@ -5,7 +5,10 @@ from dataclasses import dataclass
 
 from config.logging_config import get_logger
 from config.settings import Settings, get_settings
-from integrations.ai_base import AIAuthError, AINotConfiguredError, AIProviderError, BaseAIClient
+from integrations.ai_base import (
+    AIProviderError,
+    BaseAIClient,
+)
 from integrations.gemini_client import GeminiClient
 from integrations.groq_client import GroqClient
 from integrations.openrouter_client import OpenRouterClient

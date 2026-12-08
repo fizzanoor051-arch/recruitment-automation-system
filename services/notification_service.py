@@ -1,7 +1,7 @@
 """In-app notifications (no external messaging). Derived from current database state."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,7 +11,7 @@ from services.followup_sender import find_due_followups
 
 
 def collect_notifications(session: Session, now: datetime | None = None) -> list[dict]:
-    now = now or datetime.utcnow()
+    now = now or datetime.now(UTC).replace(tzinfo=None)
     items: list[dict] = []
     due = find_due_followups(session, now)
     if due:

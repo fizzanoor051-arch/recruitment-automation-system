@@ -18,7 +18,6 @@ from pathlib import Path
 from config.logging_config import get_logger
 from document_processing.pdf_parser import read_pdf
 
-
 log = get_logger(__name__)
 
 
@@ -99,6 +98,7 @@ def docx_to_pdf(
                         temp_dir,
                         str(docx_path.resolve()),
                     ],
+                    check=False,
                     capture_output=True,
                     timeout=120,
                     env={
@@ -158,11 +158,8 @@ def docx_to_pdf(
             ),
         )
 
-    except Exception as exc:  # noqa: BLE001
-        log.exception(
-            "ReportLab PDF fallback failed: %s",
-            exc,
-        )
+    except Exception:
+        log.exception("ReportLab PDF fallback failed")
 
         return ConversionResult(
             False,
@@ -175,6 +172,8 @@ def _text_pdf(
     pdf_path: Path,
 ) -> None:
     """Generate a text-only PDF from DOCX paragraphs."""
+    from xml.sax.saxutils import escape
+
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import (
@@ -182,7 +181,6 @@ def _text_pdf(
         SimpleDocTemplate,
         Spacer,
     )
-    from xml.sax.saxutils import escape
 
     from document_processing.docx_parser import (
         flatten_paragraphs,
@@ -300,11 +298,8 @@ def pdf_to_docx(
             ),
         )
 
-    except Exception as exc:  # noqa: BLE001
-        log.exception(
-            "PDF-to-DOCX fallback failed: %s",
-            exc,
-        )
+    except Exception:
+        log.exception("PDF-to-DOCX fallback failed")
 
         return ConversionResult(
             False,

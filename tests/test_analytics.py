@@ -2,8 +2,16 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from services.analytics import (candidate_stats, compute_metrics, export_csv, export_html, export_pdf, make_frames,
-                                monthly_performance, role_stats)
+from services.analytics import (
+    candidate_stats,
+    compute_metrics,
+    export_csv,
+    export_html,
+    export_pdf,
+    make_frames,
+    monthly_performance,
+    role_stats,
+)
 
 D = datetime
 

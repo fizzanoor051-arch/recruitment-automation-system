@@ -58,7 +58,7 @@ def extract_skills(text: str) -> list[str]:
             canon = _ALIAS_TO_CANON[alias]
             hits[canon] = min(hits.get(canon, 10**9), mo.start())
     # drop "Spring" if "Spring Boot" matched only because of overlap
-    if "Spring Boot" in hits and "Spring" in hits and not re.search(r"(?<!boot )\bspring\b(?! boot)", text, re.I):
+    if "Spring Boot" in hits and "Spring" in hits and not re.search(r"(?<!boot )\bspring\b(?! boot)", text, re.IGNORECASE):
         hits.pop("Spring", None)
     return [k for k, _ in sorted(hits.items(), key=lambda kv: kv[1])]
 
@@ -67,5 +67,5 @@ def extract_experience_years(text: str) -> float | None:
     """Find minimum years requirement like '5+ years' or '3-5 years'."""
     if not text:
         return None
-    m = re.search(r"(\d{1,2})\s*(?:\+|-\s*\d{1,2}|to\s*\d{1,2})?\s*(?:\+)?\s*(?:years|yrs)", text, re.I)
+    m = re.search(r"(\d{1,2})\s*(?:\+|-\s*\d{1,2}|to\s*\d{1,2})?\s*(?:\+)?\s*(?:years|yrs)", text, re.IGNORECASE)
     return float(m.group(1)) if m else None

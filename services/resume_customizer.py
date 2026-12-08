@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from config.logging_config import get_logger
-from customizers.customizer_registry import registry, select_customizer
-from document_processing.docx_parser import InvalidResumeError, document_text, load_docx
+from customizers.customizer_registry import select_customizer
 from document_processing.document_converter import docx_to_pdf, pdf_to_docx
+from document_processing.docx_parser import InvalidResumeError, document_text, load_docx
 from document_processing.pdf_parser import pdf_page_count, read_pdf
 from document_processing.resume_validator import ValidationReport
 from document_processing.structure_extractor import is_protected

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 import streamlit as st
@@ -26,7 +26,6 @@ from services.job_discovery import (
 from services.job_importer import (
     JobFilters,
     apply_filters,
-    assessment_filters,
     import_csv_text,
     import_json_text,
 )
@@ -271,6 +270,7 @@ def render() -> None:
         "Public job URL",
         "Authorized API / feed",
         "Paste job post",
+        "Qualify & review",
     ])
 
     # ------------------------------------------------------------------
@@ -335,7 +335,7 @@ def render() -> None:
 
                     job = manual_job(**fields)
                     _save([job])
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     st.error(friendly_error(exc))
 
     # ------------------------------------------------------------------
@@ -365,7 +365,7 @@ def render() -> None:
 
                 filtered = apply_filters(report.jobs, filters)
                 _show_import_report(report, filtered, "csv_import")
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 st.error(f"Could not process this file: {friendly_error(exc)}")
 
     # ------------------------------------------------------------------
@@ -395,7 +395,7 @@ def render() -> None:
                         )
                 except (SourceNotAllowedError, JobFetchError, ValueError) as exc:
                     st.error(str(exc))
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     st.error(f"Could not fetch this page: {friendly_error(exc)}")
 
         url_job = st.session_state.get("opportunities_url_job")
@@ -423,7 +423,7 @@ def render() -> None:
                 try:
                     _save([url_job])
                     st.session_state.pop("opportunities_url_job", None)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     st.error(friendly_error(exc))
 
     # ------------------------------------------------------------------
@@ -476,7 +476,7 @@ def render() -> None:
                     field_map = json.loads(field_map_text or "{}")
 
                     if not isinstance(params, dict) or not isinstance(field_map, dict):
-                        raise ValueError("Query parameters and field mapping must be JSON objects.")
+                        raise TypeError("Query parameters and field mapping must be JSON objects.")
 
                     headers = (
                         {header_name.strip(): header_value}
@@ -498,7 +498,7 @@ def render() -> None:
                     )
                 except (SourceNotAllowedError, ValueError) as exc:
                     st.error(str(exc))
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     st.error(f"Feed processing failed: {friendly_error(exc)}")
 
         feed_report = st.session_state.get("opportunities_feed_report")
@@ -537,7 +537,7 @@ def render() -> None:
                 st.session_state["opportunities_pasted_job"] = job
             except ValueError as exc:
                 st.error(str(exc))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 st.error(f"Could not parse this post: {friendly_error(exc)}")
 
         pasted_job = st.session_state.get("opportunities_pasted_job")
@@ -555,7 +555,7 @@ def render() -> None:
                 try:
                     _save([pasted_job])
                     st.session_state.pop("opportunities_pasted_job", None)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     st.error(friendly_error(exc))
 
     # ------------------------------------------------------------------
@@ -603,7 +603,7 @@ def render() -> None:
             )
 
             display_jobs = []
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            now = datetime.now(UTC).replace(tzinfo=None)
 
             for job in jobs:
                 searchable = " ".join([
@@ -623,7 +623,7 @@ def render() -> None:
                     if posted is None:
                         continue
                     if posted.tzinfo is not None:
-                        posted = posted.astimezone(timezone.utc).replace(tzinfo=None)
+                        posted = posted.astimezone(UTC).replace(tzinfo=None)
                     age_seconds = (now - posted).total_seconds()
                     if age_seconds < 0 or age_seconds > 24 * 60 * 60:
                         continue
@@ -717,3 +717,7 @@ def render() -> None:
             "Email addresses are displayed only when explicitly supplied by the source. "
             "Never guess recruiter email addresses."
         )
+
+    with tabs[6]:
+        from dashboard.job_review import render_review
+        render_review()

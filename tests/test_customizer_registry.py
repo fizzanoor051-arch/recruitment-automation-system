@@ -2,10 +2,12 @@ import tempfile
 from pathlib import Path
 
 from customizers.base_customizer import BaseResumeCustomizer
-from customizers.customizer_registry import UnsupportedLayoutError, registry, select_customizer
+from customizers.customizer_registry import (
+    registry,
+    select_customizer,
+)
 from customizers.default_customizer import DefaultResumeCustomizer
 from document_processing.docx_parser import flatten_paragraphs, load_docx
-from document_processing.structure_extractor import extract_sections
 from services.ai_validation import AIContent
 from tests import helpers as h
 

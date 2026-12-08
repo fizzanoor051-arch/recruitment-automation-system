@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Optional
 
 from docx.text.paragraph import Paragraph
 
@@ -29,7 +28,7 @@ DATE_RE = re.compile(
     re.IGNORECASE)
 
 
-def heading_name(text: str) -> Optional[str]:
+def heading_name(text: str) -> str | None:
     t = re.sub(r"[\s:\-–—•|*_#]+$", "", re.sub(r"^[\s\-–—•|*_#]+", "", (text or "").strip())).lower()
     t = re.sub(r"\s+", " ", t)
     if not t or len(t) > 45:
@@ -44,15 +43,13 @@ def is_protected(text: str) -> bool:
         return True
     if re.search(r"@|https?://|linkedin\.com|\+?\d[\d\-\s().]{8,}\d", t) and len(t) < 120:
         return True
-    if DATE_RE.search(t) and len(t) < 110:
-        return True
-    return False
+    return bool(DATE_RE.search(t) and len(t) < 110)
 
 
 @dataclass
 class Section:
     name: str
-    heading: Optional[Paragraph] = None
+    heading: Paragraph | None = None
     paragraphs: list[ParagraphRef] = field(default_factory=list)
     implicit: bool = False
 
@@ -73,7 +70,7 @@ def extract_sections(refs: list[ParagraphRef], heading_fn=None, reset_on_cell_ch
     continue across table cells (sidebar / two-column layouts)."""
     heading_fn = heading_fn or heading_name
     sections: dict[str, Section] = {}
-    current: Optional[Section] = None
+    current: Section | None = None
     preamble: list[ParagraphRef] = []
     last_cell = None
     for ref in refs:

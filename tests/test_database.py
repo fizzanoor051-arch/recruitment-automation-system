@@ -1,5 +1,6 @@
 """DB tests use in-memory SQLite. Requires: pip install -r requirements.txt (sqlalchemy)."""
 import pytest
+from pydantic import ValidationError
 
 pytest.importorskip("sqlalchemy")
 
@@ -11,7 +12,6 @@ from backend.schemas import CandidateIn, JobIn, RecruiterIn
 
 @pytest.fixture()
 def session():
-    from backend import database
     factory = make_session_factory("sqlite:///:memory:")
     engine = factory.kw["bind"]
     Base.metadata.create_all(engine)
@@ -45,9 +45,9 @@ def test_candidate_crud_and_duplicate_email(session):
 
 
 def test_invalid_input_rejected():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         CandidateIn(full_name="x", email="not-an-email")
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         RecruiterIn(email="bad@")
 
 
@@ -89,6 +89,7 @@ def test_unsubscribed_recruiter_blocks_outreach(session):
 
 def test_send_requires_approval_and_records_history(session):
     from unittest import mock
+
     from config.settings import Settings
     from services.gmail_sender import send_message
     c, r, j = _setup(session)
@@ -108,6 +109,7 @@ def test_send_requires_approval_and_records_history(session):
 
 def test_test_mode_redirects_and_does_not_mark_sent(session):
     from unittest import mock
+
     from config.settings import Settings
     from services.gmail_sender import send_message
     c, r, j = _setup(session)
@@ -123,24 +125,25 @@ def test_test_mode_redirects_and_does_not_mark_sent(session):
 
 def test_unapproved_resume_blocks_attachment_and_unverified_claim_blocks_send(session):
     from unittest import mock
+
     from config.settings import Settings
     from services.gmail_sender import send_message
     c, r, j = _setup(session)
     res_ = repo.add_resume(session, c.id, "/tmp/x.docx", "x.docx")
     cust = repo.save_customization(session, res_.id, j.id, "default", "fake", {}, {"ok": True}, "/tmp/x.docx", "")
-    o, msg = repo.create_outreach_draft(session, c.id, r.id, j.id, "S", "I use Python", customization_id=cust.id)
+    _, msg = repo.create_outreach_draft(session, c.id, r.id, j.id, "S", "I use Python", customization_id=cust.id)
     repo.approve_message(session, msg.id)
     gmail = mock.Mock()
     gmail.profile_email.return_value = "a@b.com"
     with pytest.raises(PermissionError):
         send_message(session, gmail, msg.id, Settings(email_test_mode=False))
-    o2, msg2 = repo.create_outreach_draft(session, c.id, r.id, None, "S", "I am a Kubernetes expert")
+    _, msg2 = repo.create_outreach_draft(session, c.id, r.id, None, "S", "I am a Kubernetes expert")
     repo.approve_message(session, msg2.id)
     assert "unverified" in send_message(session, gmail, msg2.id, Settings(email_test_mode=False)).message
 
 
 def test_failed_validation_cannot_be_approved(session):
-    c, r, j = _setup(session)
+    c, _, j = _setup(session)
     res_ = repo.add_resume(session, c.id, "/tmp/x.docx", "x.docx")
     cust = repo.save_customization(session, res_.id, j.id, "default", "fake", {}, {"ok": False, "errors": ["x"]}, "a", "")
     with pytest.raises(PermissionError):
@@ -148,11 +151,11 @@ def test_failed_validation_cannot_be_approved(session):
 
 
 def test_reply_marking_is_idempotent_and_cancels_followups(session):
-    from datetime import datetime
+    from datetime import UTC, datetime
     c, r, j = _setup(session)
     o, msg = repo.create_outreach_draft(session, c.id, r.id, j.id, "S", "B")
     repo.approve_message(session, msg.id)
     repo.record_send_success(session, msg.id, "g1", "t1", "<a@b>")
-    assert repo.mark_replied(session, o.id, datetime.utcnow(), "in1", "t1", "Re: S", "hi") is True
-    assert repo.mark_replied(session, o.id, datetime.utcnow(), "in1", "t1", "Re: S", "hi") is False
+    assert repo.mark_replied(session, o.id, datetime.now(UTC).replace(tzinfo=None), "in1", "t1", "Re: S", "hi") is True
+    assert repo.mark_replied(session, o.id, datetime.now(UTC).replace(tzinfo=None), "in1", "t1", "Re: S", "hi") is False
     assert o.status == "replied"

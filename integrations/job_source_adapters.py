@@ -24,9 +24,13 @@ from urllib.parse import urlparse
 
 import requests
 
-from backend.schemas import JobIn
 from config.logging_config import get_logger
-from services.job_importer import ImportReport, _build, import_csv_text, import_json_text
+from services.job_importer import (
+    ImportReport,
+    _build,
+    import_csv_text,
+    import_json_text,
+)
 
 log = get_logger(__name__)
 
@@ -155,7 +159,7 @@ class JSONFeedAdapter(JobSourceAdapter):
         }
         for key, value in self.headers.items():
             if not isinstance(key, str) or not isinstance(value, str):
-                raise ValueError("API header names and values must be text.")
+                raise TypeError("API header names and values must be text.")
             if "\r" in key or "\n" in key or "\r" in value or "\n" in value:
                 raise ValueError("Invalid line break in API header.")
             if key.lower() in ("host", "content-length", "connection"):
@@ -200,7 +204,7 @@ class JSONFeedAdapter(JobSourceAdapter):
                         "API response must be a list or contain jobs/results/data/items."
                     )
         else:
-            raise ValueError("API response must be a JSON list or object.")
+            raise TypeError("API response must be a JSON list or object.")
 
         return [row for row in rows if isinstance(row, dict)]
 

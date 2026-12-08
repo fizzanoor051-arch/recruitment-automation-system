@@ -1,4 +1,8 @@
-from services.email_generator import check_email_claims, generate_followup_email, generate_initial_email, verified_overlap
+from services.email_generator import (
+    check_email_claims,
+    generate_followup_email,
+    generate_initial_email,
+)
 
 CAND = {"full_name": "Jane Doe", "email": "jane@example.com", "phone": "+1 555 000 1111", "skills": ["Python", "AWS", "Django"],
         "years_experience": 6, "primary_role": "Python Developer"}

@@ -1,8 +1,8 @@
 """Database-backed numbers for the Overview page. Pure helpers are separated from DB loading so they can be unit tested."""
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Iterable
+from datetime import UTC, datetime
+from typing import Any
 
 FUNNEL_STAGES = ["Discovered", "Filtered", "Qualified", "Drafted", "Approved", "Sent", "Replied"]
 
@@ -54,17 +54,18 @@ def rate(numerator: int, denominator: int) -> float:
 def load_snapshot(session, *, wait_days: int, gmail_connected: bool, ai_configured: bool, now: datetime | None = None) -> dict[str, Any]:
     """Run the real queries. Every number on the Overview page comes from here."""
     from datetime import timedelta
+
     from sqlalchemy import func, select
 
     from backend import models as m
     from services.followup_sender import find_due_followups
 
-    now = now or datetime.utcnow()
+    now = now or datetime.now(UTC).replace(tzinfo=None)
 
     def count(stmt) -> int:
         return int(session.scalar(stmt) or 0)
 
-    C, J, R, O, E, F = m.Candidate, m.JobOpportunity, m.Recruiter, m.OutreachRecord, m.EmailMessage, m.FollowUp
+    C, J, R, O, E = m.Candidate, m.JobOpportunity, m.Recruiter, m.OutreachRecord, m.EmailMessage
     candidates = count(select(func.count()).select_from(C))
     resumed = count(select(func.count(func.distinct(m.Resume.candidate_id))))
     jobs_total = count(select(func.count()).select_from(J))

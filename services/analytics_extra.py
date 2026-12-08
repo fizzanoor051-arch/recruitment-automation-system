@@ -5,18 +5,17 @@ Every function takes the same frames dict and the same optional filters so every
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
 
 import pandas as pd
 
-from services.analytics import _filter, role_stats  # noqa: F401  (role_stats re-exported for pages)
+from services.analytics import _filter, role_stats
 
 
-def apply_filters(frames: dict[str, pd.DataFrame], *, start: Optional[datetime] = None, end: Optional[datetime] = None,
-                  candidate_id: Optional[str] = None, role: Optional[str] = None, company: Optional[str] = None,
-                  recruiter_id: Optional[str] = None, employment_type: Optional[str] = None,
-                  contract_type: Optional[str] = None, source: Optional[str] = None,
-                  status: Optional[str] = None, mode: str = "all") -> dict[str, pd.DataFrame]:
+def apply_filters(frames: dict[str, pd.DataFrame], *, start: datetime | None = None, end: datetime | None = None,
+                  candidate_id: str | None = None, role: str | None = None, company: str | None = None,
+                  recruiter_id: str | None = None, employment_type: str | None = None,
+                  contract_type: str | None = None, source: str | None = None,
+                  status: str | None = None, mode: str = "all") -> dict[str, pd.DataFrame]:
     """Filter outreach by date/candidate first, then by job and outreach attributes.
 
     mode: "all" | "live" (exclude test sends) | "test" (only test sends).

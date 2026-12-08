@@ -1,5 +1,5 @@
 """Reply synchronisation + credential store against in-memory SQLite (needs sqlalchemy)."""
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 import pytest
@@ -44,7 +44,7 @@ def _gmail(messages, thread_ids=("m_reply",)):
 def _meta(mid, frm, subj, thread="T1", extra=None, snippet="ok thanks"):
     h = {"from": frm, "subject": subj}
     h.update(extra or {})
-    return {"id": mid, "threadId": thread, "headers": h, "snippet": snippet, "internalDate": datetime.utcnow(), "labels": []}
+    return {"id": mid, "threadId": thread, "headers": h, "snippet": snippet, "internalDate": datetime.now(UTC).replace(tzinfo=None), "labels": []}
 
 
 def test_reply_detected_idempotent_and_followup_blocked(session):
@@ -54,8 +54,8 @@ def test_reply_detected_idempotent_and_followup_blocked(session):
     r1 = sync_gmail(session, g)
     assert r1.replies == 1 and o.status == "replied" and o.replied_at
     assert sync_gmail(session, g).replies == 0                         # idempotent
-    o.sent_at = datetime.utcnow() - timedelta(days=30)
-    assert not is_followup_eligible(o, datetime.utcnow())[0]
+    o.sent_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=30)
+    assert not is_followup_eligible(o, datetime.now(UTC).replace(tzinfo=None))[0]
 
 
 def test_own_message_ignored_bounce_failed_autoreply_delivered(session):
@@ -90,9 +90,12 @@ def test_test_mode_sends_are_not_indexed_for_replies(session):
 
 def test_credential_service_encrypts(session):
     pytest.importorskip("cryptography")
-    from cryptography.fernet import Fernet
     from types import SimpleNamespace
-    from services import credential_service as cs, secure_store
+
+    from cryptography.fernet import Fernet
+
+    from services import credential_service as cs
+    from services import secure_store
     with mock.patch.object(secure_store, "get_settings", return_value=SimpleNamespace(secret_key=Fernet.generate_key().decode())):
         cs.save_api_key(session, "gemini", "AIza" + "x" * 30)
         row = session.query(m.IntegrationCredential).one()

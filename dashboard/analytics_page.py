@@ -14,7 +14,7 @@ from services import exports
 from services.analytics import compute_metrics
 
 PLOT = {
-    "template": "plotly_dark",
+    "template": "outreach",
     "paper_bgcolor": "rgba(0,0,0,0)",
     "plot_bgcolor": "rgba(0,0,0,0)",
     "colorway": ["#8b7cf6", "#4cc9f0", "#5be3a1", "#ffcf6b"],
@@ -40,21 +40,21 @@ def _download_exports(frames, start_dt, end_dt, candidate_id) -> None:
                     f"Download {path.name}", path.read_bytes(), file_name=path.name,
                     mime="text/csv", key=f"csv_{path.name}",
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             st.error(f"CSV export failed: {exc}")
     if c2.button("Prepare HTML report", use_container_width=True):
         try:
             path = an.export_html(frames, cfg.export_dir, start=start_dt, end=end_dt, candidate_id=candidate_id)
             st.download_button("Download HTML report", path.read_bytes(), file_name=path.name,
                                mime="text/html", key=f"html_{path.name}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             st.error(f"HTML export failed: {exc}")
     if c3.button("Prepare PDF report", use_container_width=True):
         try:
             path = an.export_pdf(frames, cfg.export_dir, start_dt, end_dt, candidate_id)
             st.download_button("Download PDF report", path.read_bytes(), file_name=path.name,
                                mime="application/pdf", key=f"pdf_{path.name}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             st.error(f"PDF export failed: {exc}")
 
 
@@ -74,7 +74,7 @@ def render() -> None:
         with db() as session:
             frames = an.load_frames(session)
             candidates = repo.list_candidates(session)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         st.error("Analytics data could not be loaded.")
         st.caption(str(exc))
         return
@@ -91,7 +91,7 @@ def render() -> None:
         candidate_id = options[r1[2].selectbox("Candidate", list(options), key="an_f_cand")]
         mode_label = r1[3].selectbox("Test / live", ["Live only (production)", "Test only", "All"], key="an_f_mode")
         r2 = st.columns(4)
-        role = r2[0].selectbox("Job role", _opts(jobs["role"] if "role" in jobs else []), key="an_f_role")
+        role = r2[0].selectbox("Job role", _opts(jobs.get("role", [])), key="an_f_role")
         company = r2[1].selectbox("Company", _opts(jobs["company"]), key="an_f_company")
         rec_df = frames["recruiters"]
         rec_map = {"All": None, **{f"{r.name or r.email} ({r.email})": r.id for r in rec_df.itertuples()}}

@@ -9,25 +9,7 @@ import streamlit as st
 
 from backend.database import init_db, session_scope
 from config.settings import Settings, get_settings
-
-CSS = """
-<style>
-:root{--bg:#14151c;--card:#1d1f2b;--line:#2c2f42;--txt:#e8e9f5;--mut:#8b8da8;--purple:#8b7cf6;--blue:#4cc9f0}
-.stApp{background:var(--bg);color:var(--txt)}
-[data-testid="stSidebar"]{background:#101119;border-right:1px solid var(--line)}
-h1,h2,h3{letter-spacing:-.01em}
-.page-title{font-size:30px;font-weight:700;background:linear-gradient(90deg,var(--purple),var(--blue));-webkit-background-clip:text;color:transparent;margin-bottom:0}
-.page-sub{color:var(--mut);margin:0 0 18px}
-.kcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
-.kcard .k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.07em}
-.kcard .v{font-size:28px;font-weight:650;margin-top:4px}
-.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
-.b-ok{color:#5be3a1;border-color:#2f6b52}.b-warn{color:#ffcf6b;border-color:#6b5a2f}.b-err{color:#ff7b8a;border-color:#6b2f3a}.b-info{color:var(--blue);border-color:#2f5b6b}
-div[data-testid="stMetric"]{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
-.stButton>button{border-radius:10px;border:1px solid var(--line)}
-.stButton>button[kind="primary"]{background:linear-gradient(90deg,#6d5ce8,#3aa8d8);border:0}
-</style>
-"""
+from dashboard.theme import CSS, empty_html, kcard_html, page_header_html
 
 _initialised = False
 
@@ -35,9 +17,26 @@ _initialised = False
 def setup_page() -> None:
     global _initialised
     st.markdown(CSS, unsafe_allow_html=True)
+    _register_plotly_theme()
     if not _initialised:
         init_db()
         _initialised = True
+
+
+def _register_plotly_theme() -> None:
+    try:
+        import plotly.graph_objects as go
+        import plotly.io as pio
+        pio.templates["outreach"] = go.layout.Template(layout={
+            "colorway": ["#8b7cf6", "#4cc9f0", "#5be3a1", "#ffcf6b", "#ff8fa3", "#7aa2ff"],
+            "font": {"family": "Inter, sans-serif", "color": "#d7daf2"},
+            "paper_bgcolor": "rgba(0,0,0,0)", "plot_bgcolor": "rgba(0,0,0,0)",
+            "xaxis": {"gridcolor": "rgba(255,255,255,.06)", "zerolinecolor": "rgba(255,255,255,.08)"},
+            "yaxis": {"gridcolor": "rgba(255,255,255,.06)", "zerolinecolor": "rgba(255,255,255,.08)"},
+            "title": {"font": {"size": 15}}, "hoverlabel": {"bgcolor": "#171a2d", "font": {"color": "#fff"}}})
+        pio.templates.default = "outreach"
+    except ImportError:
+        pass
 
 
 def settings() -> Settings:
@@ -56,7 +55,7 @@ def require_login() -> bool:
         return True
     if st.session_state.get("authed"):
         return True
-    st.markdown("<p class='page-title'>Sign in</p>", unsafe_allow_html=True)
+    st.markdown("<div class='hero'><p class='page-title'>Sign in</p><p class='page-sub'>Candidate data is protected</p></div>", unsafe_allow_html=True)
     entered = st.text_input("Admin password", type="password")
     if st.button("Sign in", type="primary"):
         if hmac.compare_digest(entered.encode(), pw.encode()):
@@ -87,7 +86,15 @@ def nav_button(label: str, page: str, key: str, primary: bool = False) -> None:
 
 
 def page_header(title: str, sub: str = "") -> None:
-    st.markdown(f"<p class='page-title'>{title}</p><p class='page-sub'>{sub}</p>", unsafe_allow_html=True)
+    st.markdown(page_header_html(title, sub), unsafe_allow_html=True)
+
+
+def section(title: str) -> None:
+    st.markdown(f"<div class='sec'>{title}</div>", unsafe_allow_html=True)
+
+
+def empty_state(message: str, icon: str = "🗂️") -> None:
+    st.markdown(empty_html(message, icon), unsafe_allow_html=True)
 
 
 def badge(text: str, kind: str = "info") -> str:
@@ -100,15 +107,15 @@ STATUS_KIND = {"sent": "ok", "delivered": "ok", "follow_up_due": "warn", "replie
 def kcards(items: list[tuple[str, object]], cols: int = 5) -> None:
     for i in range(0, len(items), cols):
         row = st.columns(cols)
-        for c, (k, v) in zip(row, items[i:i + cols]):
-            c.markdown(f"<div class='kcard'><div class='k'>{k}</div><div class='v'>{v}</div></div>", unsafe_allow_html=True)
+        for j, (c, (k, v)) in enumerate(zip(row, items[i:i + cols])):
+            c.markdown(kcard_html(k, v, i + j), unsafe_allow_html=True)
 
 
 def df_table(rows: list[dict], empty: str = "Nothing here yet.") -> None:
     if rows:
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
     else:
-        st.info(empty)
+        empty_state(empty)
 
 
 def friendly_error(exc: Exception) -> str:

@@ -10,11 +10,10 @@ import base64
 import mimetypes
 import os
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from email.message import EmailMessage as MimeMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
-from typing import Optional
 
 from config.logging_config import get_logger
 from config.settings import BASE_DIR, get_settings
@@ -46,11 +45,16 @@ def resolve_recipient(real_to: str, test_mode: bool, test_address: str) -> str:
 
 
 def build_mime(to: str, subject: str, body: str, from_addr: str = "", attachments: list[str | Path] | None = None,
-               in_reply_to: str = "", references: str = "", test_mode_note: str = "") -> MimeMessage:
+               in_reply_to: str = "", references: str = "", test_mode_note: str = "",
+               cc: list[str] | None = None, bcc: list[str] | None = None) -> MimeMessage:
     msg = MimeMessage()
     msg["To"] = to
     if from_addr:
         msg["From"] = from_addr
+    if cc:
+        msg["Cc"] = ", ".join(cc)
+    if bcc:
+        msg["Bcc"] = ", ".join(bcc)
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=True)
     domain = (from_addr.split("@")[-1].strip("> ") if "@" in from_addr else "localhost")
@@ -76,7 +80,7 @@ class GmailClient:
         self.credentials_file = self._abs(credentials_file or s.gmail_credentials_file)
         self.token_file = self._abs(token_file or s.gmail_token_file)
         self._svc = None
-        self._email: Optional[str] = None
+        self._email: str | None = None
 
     @staticmethod
     def _abs(p: str) -> Path:
@@ -89,8 +93,8 @@ class GmailClient:
 
     def _load_creds(self):
         try:
-            from google.oauth2.credentials import Credentials
             from google.auth.transport.requests import Request
+            from google.oauth2.credentials import Credentials
         except ImportError as exc:
             raise GmailError("Google API libraries are not installed. Run: pip install -r requirements.txt") from exc
         if not self.token_file.exists():
@@ -125,7 +129,7 @@ class GmailClient:
         try:
             flow = InstalledAppFlow.from_client_secrets_file(str(self.credentials_file), SCOPES)
             creds = flow.run_local_server(port=0, prompt="consent")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.error("OAuth flow failed: %s", type(exc).__name__)
             raise GmailAuthError("Gmail authorization was not completed.") from exc
         self._save(creds)
@@ -151,7 +155,7 @@ class GmailClient:
     def _call(self, request):
         try:
             return request.execute()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             status = getattr(getattr(exc, "resp", None), "status", None)
             if status in (401, 403) and "rateLimit" not in str(exc) and "quota" not in str(exc).lower():
                 raise GmailAuthError("Gmail rejected the credentials. Reconnect Gmail.") from exc
@@ -201,7 +205,7 @@ class GmailClient:
             metadataHeaders=["From", "To", "Subject", "Message-ID", "In-Reply-To", "References", "Date", "Auto-Submitted"]))
         headers = {h["name"].lower(): h["value"] for h in m.get("payload", {}).get("headers", [])}
         return {"id": m["id"], "threadId": m.get("threadId", ""), "headers": headers, "snippet": m.get("snippet", ""),
-                "internalDate": datetime.utcfromtimestamp(int(m.get("internalDate", "0")) / 1000) if m.get("internalDate") else None,
+                "internalDate": datetime.fromtimestamp(int(m.get("internalDate", "0")) / 1000, UTC).replace(tzinfo=None) if m.get("internalDate") else None,
                 "labels": m.get("labelIds", [])}
 
     def get_thread_message_ids(self, thread_id: str) -> list[str]:

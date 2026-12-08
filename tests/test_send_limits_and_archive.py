@@ -1,5 +1,4 @@
 """NOTE: written but NOT executed in the authoring sandbox (SQLAlchemy was not installable there). Run with pytest."""
-from datetime import datetime
 
 from services.gmail_sender import daily_limit_reached
 
@@ -11,10 +10,10 @@ def test_daily_limit_logic():
 
 
 def test_archive_and_primary_resume(tmp_path):
+    import backend.models  # noqa: F401
     from backend import repositories as repo
     from backend.database import Base, make_session_factory
     from backend.schemas import CandidateIn
-    import backend.models  # noqa: F401
     factory = make_session_factory(f"sqlite:///{tmp_path/'t.db'}")
     Base.metadata.create_all(factory.kw["bind"])
     with factory() as s:

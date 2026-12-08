@@ -3,10 +3,26 @@ import streamlit as st
 
 st.set_page_config(page_title="Recruitment Automation", page_icon="📨", layout="wide")
 
-from config.logging_config import get_logger  # noqa: E402
-from dashboard import (analytics_page, candidates, followups, opportunities, outreach, overview, recruiters,  # noqa: E402
-                       resume_studio, settings_page)
-from dashboard.common import require_login, settings, setup_page  # noqa: E402
+from config.logging_config import get_logger
+from dashboard import (
+    analytics_page,
+    candidates,
+    followups,
+    opportunities,
+    outreach,
+    overview,
+    recruiters,
+    resume_studio,
+    settings_page,
+)
+from dashboard.common import (
+    ai_manager,
+    gmail_client,
+    require_login,
+    settings,
+    setup_page,
+)
+from dashboard.theme import sidebar_brand_html, sidebar_footer_html
 
 log = get_logger("app")
 setup_page()
@@ -27,15 +43,18 @@ PAGES = {
 }
 
 if require_login():
-    st.sidebar.markdown("### 📨 Recruitment Automation")
-    if settings().email_test_mode:
-        st.sidebar.warning("TEST MODE: emails go to the test address only")
+    st.sidebar.markdown(sidebar_brand_html(settings().email_test_mode), unsafe_allow_html=True)
     if "pending_nav" in st.session_state:  # set by dashboard.common.goto() before the radio widget is built
         st.session_state["nav"] = st.session_state.pop("pending_nav")
     choice = st.sidebar.radio("Navigation", list(PAGES), key="nav", label_visibility="collapsed")
     try:
+        _gm, _ai = gmail_client().status()["connected"], ai_manager().configured_providers()
+    except Exception:  # noqa: BLE001  (footer is cosmetic; never block the page)
+        _gm, _ai = False, []
+    st.sidebar.markdown(sidebar_footer_html(_gm, _ai), unsafe_allow_html=True)
+    try:
         PAGES[choice]()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         from dashboard.common import friendly_error
         log.exception("Page %s failed", choice)
         st.error(friendly_error(exc))

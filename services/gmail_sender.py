@@ -6,7 +6,7 @@ response is therefore recorded as `sent`, never as `delivered`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import select
@@ -19,6 +19,7 @@ from config.logging_config import get_logger
 from config.settings import Settings, get_settings
 from integrations.gmail_client import GmailError, build_mime, resolve_recipient
 from services.email_generator import check_email_claims
+from services.send_policy import apply_signature, clean_addresses, send_delay_remaining
 
 log = get_logger(__name__)
 
@@ -65,7 +66,7 @@ def _already_sent(session: Session, message: m.EmailMessage) -> bool:
 
 def sent_today_count(session: Session, now: datetime | None = None) -> int:
     """Live (non-test) outbound messages accepted by Gmail since local midnight UTC."""
-    now = now or datetime.utcnow()
+    now = now or datetime.now(UTC).replace(tzinfo=None)
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     return len(list(session.scalars(select(m.EmailMessage.id).where(
         m.EmailMessage.direction == "outbound", m.EmailMessage.status == "sent",
@@ -109,8 +110,8 @@ def send_message(
         return SendResult(False, f"Outreach is {outreach.status}; sending is blocked.", test_mode=cfg.email_test_mode)
 
     # Block repeat real-world contact across different job records as well.
-    if msg.kind == "initial" and not cfg.email_test_mode:
-        if repo.recruiter_already_contacted(session, outreach.candidate_id, outreach.recruiter_id):
+    if (msg.kind == "initial" and not cfg.email_test_mode
+            and repo.recruiter_already_contacted(session, outreach.candidate_id, outreach.recruiter_id)):
             return SendResult(False, "This candidate has already contacted this recruiter; duplicate outreach is blocked.",
                               test_mode=False)
 
@@ -126,6 +127,15 @@ def send_message(
         used = sent_today_count(session)
         if daily_limit_reached(used, cfg.daily_send_limit):
             return SendResult(False, f"Daily send limit reached ({used}/{cfg.daily_send_limit}). Raise it in Settings or try tomorrow.",
+                              test_mode=False)
+
+    if not cfg.email_test_mode:
+        last = session.scalar(select(m.EmailMessage.sent_at).where(
+            m.EmailMessage.direction == "outbound", m.EmailMessage.status == "sent",
+            m.EmailMessage.test_mode.is_(False)).order_by(m.EmailMessage.sent_at.desc()).limit(1))
+        wait = send_delay_remaining(last, datetime.now(UTC).replace(tzinfo=None), cfg.send_delay_seconds)
+        if wait:
+            return SendResult(False, f"Sending delay active: wait {wait}s before the next live send (Settings → send delay).",
                               test_mode=False)
 
     raw_recipient = (msg.to_address or recruiter.email_normalized or recruiter.email).strip()
@@ -151,10 +161,14 @@ def send_message(
                 thread_id = original.gmail_thread_id or ""
 
         sender = gmail.profile_email()
+        # CC/BCC only on live sends: test mode must never reach any address except the test recipient.
+        cc = [] if cfg.email_test_mode else clean_addresses(cfg.default_cc, {recipient})
+        bcc = [] if cfg.email_test_mode else clean_addresses(cfg.default_bcc, {recipient, *cc})
         mime = build_mime(
             to=recipient,
             subject=msg.subject,
-            body=msg.body,
+            body=apply_signature(msg.body, cfg.email_signature),
+            cc=cc, bcc=bcc,
             from_addr=sender,
             attachments=attachments,
             in_reply_to=in_reply_to,
@@ -175,7 +189,7 @@ def send_message(
     except (ValueError, GmailError) as exc:
         repo.record_send_failure(session, msg.id, str(exc))
         return SendResult(False, str(exc), test_mode=cfg.email_test_mode)
-    except Exception as exc:  # noqa: BLE001
+    except Exception:
         log.exception("Unexpected Gmail send failure")
         repo.record_send_failure(session, msg.id, "Unexpected send failure; check Gmail Sent Mail before retrying.")
         return SendResult(False, "Sending failed unexpectedly. Check Gmail Sent Mail and the application log before retrying.",
