@@ -77,3 +77,26 @@ def test_delivered_status_is_eligible_and_display_status_derives_follow_up_due()
     assert display_status(_o(), NOW) == "follow_up_due"
     assert display_status(_o(sent_at=NOW - timedelta(days=2)), NOW) == "sent"
     assert display_status(_o(status="replied", replied_at=NOW), NOW) == "replied"
+
+
+def test_configured_multiple_followups_wait_from_latest_real_followup():
+    from services.followup_rules import next_followup_due_date
+
+    first_sent = NOW - timedelta(days=8)
+    second_sent = NOW - timedelta(days=2)
+    outreach = _o(messages=[
+        {"kind": "initial", "status": "sent", "direction": "outbound"},
+        {"kind": "followup", "status": "sent", "direction": "outbound", "sent_at": first_sent},
+        {"kind": "followup", "status": "sent", "direction": "outbound", "sent_at": second_sent},
+    ])
+    assert not is_followup_eligible(outreach, NOW, wait_days=7, max_count=3)[0]
+    assert next_followup_due_date(outreach, 7) == second_sent + timedelta(days=7)
+    assert not is_followup_eligible(outreach, NOW, wait_days=7, max_count=2)[0]
+
+
+def test_test_mode_followup_does_not_consume_real_followup_limit():
+    outreach = _o(messages=[
+        {"kind": "initial", "status": "sent", "direction": "outbound"},
+        {"kind": "followup", "status": "sent", "direction": "outbound", "test_mode": True},
+    ])
+    assert is_followup_eligible(outreach, NOW, max_count=1) == (True, "eligible")

@@ -94,6 +94,34 @@ def cmd_drafts(_args) -> int:
     return 0
 
 
+
+def cmd_batch_drafts(args) -> int:
+    """Prepare a preview or create unapproved outreach drafts; never sends email."""
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="python main.py batch-drafts", add_help=True)
+    parser.add_argument("--min-score", type=int, default=40, help="Minimum candidate/job match score (0-100)")
+    parser.add_argument("--create", action="store_true", help="Create drafts (otherwise preview only)")
+    opts = parser.parse_args(args)
+    if not 0 <= opts.min_score <= 100:
+        print("--min-score must be between 0 and 100")
+        return 2
+    from integrations.ai_manager import AIManager
+    from services.batch_pipeline import prepare_batch_drafts
+    from config.settings import get_settings
+    with _db() as s:
+        report = prepare_batch_drafts(s, min_match_score=opts.min_score,
+                                      ai_manager=AIManager(get_settings()), dry_run=not opts.create)
+    mode = "CREATED" if opts.create else "PREVIEW"
+    print(f"{mode}: considered={report.considered}, eligible={report.eligible}, created={report.created}, skipped={report.skipped}, errors={len(report.errors)}")
+    if not opts.create:
+        print("No records changed. Re-run with --create to save unapproved drafts.")
+    print("No emails were sent. Review, approve and send only from the dashboard.")
+    for error in report.errors[:30]:
+        print("  ERROR:", error)
+    return 1 if report.errors else 0
+
+
 def cmd_sync(args) -> int:
     from integrations.gmail_client import GmailClient
     from services.imap_reply_detector import sync_gmail
@@ -133,7 +161,7 @@ def cmd_analytics(_args) -> int:
 
 
 COMMANDS = {"check-config": cmd_check_config, "candidates": cmd_candidates, "import-jobs": cmd_import_jobs, "filter": cmd_filter,
-            "drafts": cmd_drafts, "sync": cmd_sync, "followups": cmd_followups, "analytics": cmd_analytics}
+            "drafts": cmd_drafts, "batch-drafts": cmd_batch_drafts, "sync": cmd_sync, "followups": cmd_followups, "analytics": cmd_analytics}
 
 
 def run(cmd: str, args: list[str]) -> int:

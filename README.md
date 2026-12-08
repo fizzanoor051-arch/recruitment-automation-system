@@ -22,9 +22,13 @@ python main.py test           # pytest with coverage
 Gmail OAuth: put `credentials.json` (Desktop app OAuth client) in the project folder, then Integrations → Connect Gmail.
 Backup: copy `data/recruitment.db`, `storage/` and `.env` (never commit them).
 
+## Job-source policy
+
+Import permitted CSV/JSON exports or connect an officially authorized JSON job feed. Automated LinkedIn login/session scraping is not supported; the source adapter blocks LinkedIn domains. Never place API keys or passwords in CSV files or source URLs.
+
 ## CLI
-`python main.py candidates | import-jobs FILE | filter | drafts | sync [DAYS] | followups | analytics`.
-The CLI calls the same services as the dashboard. Sending is deliberately dashboard-only (explicit confirmation).
+`python main.py candidates | import-jobs FILE | filter | drafts | batch-drafts [--min-score 40] [--create] | sync [DAYS] | followups | analytics`.
+The CLI calls the same services as the dashboard. Batch draft preparation uses only manually approved jobs and active candidates with an explicit recruiter email. It defaults to preview; pass `--create` to save unapproved drafts. Sending is deliberately dashboard-only (explicit confirmation).
 
 ## Metric definitions
 Reply rate = unique replied real initial outreach / real initial emails sent (test sends excluded).

@@ -6,6 +6,7 @@ templates/email_templates/initial.txt and followup.txt to override it.
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from string import Formatter
@@ -13,6 +14,10 @@ from typing import Any
 
 from config.settings import BASE_DIR
 from services.skill_extractor import canonical, extract_skills
+from integrations.ai_manager import AIManager, NoAIProviderError
+from config.logging_config import get_logger
+
+log = get_logger(__name__)
 
 TEMPLATE_DIR = BASE_DIR / "templates" / "email_templates"
 
@@ -50,6 +55,7 @@ class EmailDraft:
     subject: str
     body: str
     verified_skills_used: list[str]
+    ai_provider: str = "template"
 
 
 def _g(obj: Any, key: str, default: Any = "") -> Any:
@@ -129,9 +135,53 @@ def _subject(title: str, candidate_name: str, company: str) -> str:
     return f"{subject} ({company})" if company else subject
 
 
+EMAIL_AI_SYSTEM = """You write concise, professional recruiter outreach emails.
+Use ONLY facts in the supplied candidate and job data. Never invent experience, achievements, employers, certifications, availability, location, work authorization, rates, or skills. Mention only verified skills supplied in verified_skills. Do not claim a resume is attached unless attachment_available is true. Return JSON only: {\"subject\":\"...\",\"body\":\"...\"}. Keep the body under 170 words and use a natural, respectful tone."""
+
+
+def _ai_email(manager: AIManager | None, candidate: Any, recruiter: Any, job: Any,
+              fallback_subject: str, fallback_body: str, kind: str,
+              attachment_available: bool = False, original_subject: str = "") -> tuple[str, str, str]:
+    if manager is None:
+        return fallback_subject, fallback_body, "template"
+    payload = {
+        "email_type": kind,
+        "candidate": {
+            "full_name": str(_g(candidate, "full_name") or ""),
+            "primary_role": str(_g(candidate, "primary_role") or ""),
+            "years_experience": _g(candidate, "years_experience", 0),
+            "verified_skills": list(_g(candidate, "skills", []) or []),
+        },
+        "recruiter": {"name": str(_g(recruiter, "name") or ""), "company": str(_g(recruiter, "company") or "")},
+        "job": {"title": str(_g(job, "title") or ""), "company": str(_g(job, "company") or ""),
+                "required_skills": list(_g(job, "required_skills", []) or [])},
+        "attachment_available": bool(attachment_available),
+        "original_subject": original_subject,
+        "fallback_draft": fallback_body,
+    }
+    try:
+        result = manager.generate_json(EMAIL_AI_SYSTEM, json.dumps(payload, ensure_ascii=False))
+        subject = str(result.data.get("subject") or fallback_subject).strip()[:500]
+        body = str(result.data.get("body") or "").strip()
+        if not body or len(body) > 12000 or "{" in body or "}" in body:
+            raise ValueError("AI email body was empty or malformed")
+        problems = check_email_claims(body, candidate)
+        if problems:
+            raise ValueError("AI draft included unsupported skill claims: " + "; ".join(problems))
+        if not attachment_available and re.search(r"\b(attached|attachment)\b", body, re.I):
+            raise ValueError("AI draft claims an attachment that is not available")
+        if kind == "followup" and original_subject:
+            subject = original_subject if original_subject.casefold().startswith("re:") else f"Re: {original_subject}"
+        return subject, body, result.provider
+    except (NoAIProviderError, ValueError, TypeError, KeyError) as exc:
+        log.warning("AI %s email generation unavailable; using verified template: %s", kind, exc)
+        return fallback_subject, fallback_body, "template (AI fallback)"
+
+
 def generate_initial_email(
     candidate: Any, recruiter: Any, job: Any, include_contact: bool = True,
-    *, template_text: str | None = None,
+    *, template_text: str | None = None, ai_manager: AIManager | None = None,
+    attachment_available: bool = True,
 ) -> EmailDraft:
     candidate_name = str(_g(candidate, "full_name") or "").strip()
     if not candidate_name:
@@ -169,13 +219,18 @@ def generate_initial_email(
     template = template_text.strip() if template_text is not None else _load_template("initial.txt", DEFAULT_INITIAL)
     _validate_template(template, INITIAL_REQUIRED)
     body = template.format(**values)
+    if not attachment_available:
+        body = re.sub(r"(?im)^I have attached my resume tailored to this role\.?\s*",
+                      "I would be glad to share my resume tailored to this role.\n", body)
     body = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", body).strip()
-    return EmailDraft(_subject(title, candidate_name, company), body, skills)
+    subject = _subject(title, candidate_name, company)
+    subject, body, provider = _ai_email(ai_manager, candidate, recruiter, job, subject, body, "initial", attachment_available)
+    return EmailDraft(subject, body, skills, provider)
 
 
 def generate_followup_email(
     candidate: Any, recruiter: Any, job: Any, original_subject: str = "",
-    *, template_text: str | None = None,
+    *, template_text: str | None = None, ai_manager: AIManager | None = None,
 ) -> EmailDraft:
     candidate_name = str(_g(candidate, "full_name") or "").strip()
     if not candidate_name:
@@ -194,7 +249,8 @@ def generate_followup_email(
     body = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", template.format(**values)).strip()
     original = (original_subject or "").strip()
     subject = original if original.casefold().startswith("re:") else f"Re: {original or _subject(title, candidate_name, company)}"
-    return EmailDraft(subject, body, [])
+    subject, body, provider = _ai_email(ai_manager, candidate, recruiter, job, subject, body, "followup", False, original)
+    return EmailDraft(subject, body, [], provider)
 
 
 def check_email_claims(body: str, candidate: Any) -> list[str]:

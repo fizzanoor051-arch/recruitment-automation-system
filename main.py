@@ -1,4 +1,4 @@
-"""Convenience launcher.  python main.py [dashboard|api|init-db|test|check-config|candidates|import-jobs|filter|drafts|sync|followups|analytics]"""
+"""Convenience launcher.  python main.py [dashboard|api|init-db|test|check-config|candidates|import-jobs|filter|drafts|batch-drafts|sync|followups|analytics]"""
 import subprocess
 import sys
 

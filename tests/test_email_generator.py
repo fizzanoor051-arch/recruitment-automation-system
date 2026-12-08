@@ -34,3 +34,29 @@ def test_no_overlap_does_not_invent():
 def test_edit_claim_check_flags_unverified_skill():
     assert check_email_claims("I have deep Kubernetes and Python experience", CAND) == ["Mentions unverified skill: Kubernetes"]
     assert check_email_claims("I know Python", CAND) == []
+
+
+def test_ai_draft_is_used_only_when_verified_claims_pass():
+    from integrations.ai_manager import AIResult
+
+    class Manager:
+        def __init__(self, body):
+            self.body = body
+
+        def generate_json(self, system, user):
+            return AIResult(data={"subject": "Python role — Jane", "body": self.body},
+                            provider="gemini", raw="{}")
+
+    valid = generate_initial_email(
+        CAND, REC, JOB, ai_manager=Manager("Hi Sam, I work with Python and AWS. Thank you, Jane."),
+        attachment_available=False,
+    )
+    assert valid.ai_provider == "gemini" and "Python and AWS" in valid.body
+
+    invalid = generate_initial_email(
+        CAND, REC, JOB, ai_manager=Manager("Hi Sam, I have Kubernetes experience. Thanks, Jane."),
+        attachment_available=False,
+    )
+    assert invalid.ai_provider == "template (AI fallback)"
+    assert "Kubernetes" not in invalid.body
+    assert "attached my resume" not in invalid.body.lower()

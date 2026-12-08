@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 from datetime import UTC, datetime
 
 import streamlit as st
@@ -10,6 +11,7 @@ from sqlalchemy import select
 from backend import models as m
 from backend import repositories as repo
 from dashboard.common import (
+    ai_manager,
     db,
     df_table,
     friendly_error,
@@ -19,6 +21,7 @@ from dashboard.common import (
 )
 from integrations.gmail_client import GmailError
 from services.email_generator import check_email_claims, generate_initial_email
+from services.batch_pipeline import prepare_batch_drafts
 from services.followup_rules import display_status
 from services.gmail_sender import send_message
 from services.job_matcher import match_candidate_to_job
@@ -99,7 +102,11 @@ def _render_new_draft(cfg) -> None:
 
         state_key = f"draft_{candidate.id}_{recruiter.id}_{job.id}"
         if st.button("Generate personalized draft", key=f"generate_{state_key}"):
-            draft = generate_initial_email(candidate, recruiter, job)
+            attachment_available = bool(customization and customization.approved and
+                                        ((customization.output_pdf_path and Path(customization.output_pdf_path).is_file()) or
+                                         (customization.output_docx_path and Path(customization.output_docx_path).is_file())))
+            draft = generate_initial_email(candidate, recruiter, job, ai_manager=ai_manager(),
+                                           attachment_available=attachment_available)
             st.session_state[f"{state_key}_subject"] = draft.subject
             st.session_state[f"{state_key}_body"] = draft.body
         if f"{state_key}_body" in st.session_state:
@@ -165,7 +172,12 @@ def _extra_actions(session, message, cfg, subject: str, body: str, issues: list[
             st.success("No unverified technology claims found against the candidate's verified skills.")
             st.caption("This check covers technologies only; read the text for employers, titles and metrics yourself.")
     if message.kind == "initial" and c[2].button("Regenerate", key=f"rg_{message.id}"):
-        d = generate_initial_email(outreach.candidate, outreach.recruiter, outreach.job or {"title": "", "company": ""})
+        customization = session.get(m.ResumeCustomization, outreach.customization_id) if outreach.customization_id else None
+        attachment_available = bool(customization and customization.approved and
+                                    ((customization.output_pdf_path and Path(customization.output_pdf_path).is_file()) or
+                                     (customization.output_docx_path and Path(customization.output_docx_path).is_file())))
+        d = generate_initial_email(outreach.candidate, outreach.recruiter, outreach.job or {"title": "", "company": ""},
+                                   ai_manager=ai_manager(), attachment_available=attachment_available)
         message.subject, message.body, message.approved, message.approved_at = d.subject, d.body, False, None
         st.rerun()
     if c[3].button("Send TEST email", key=f"tst_{message.id}", disabled=not message.approved,
@@ -271,6 +283,40 @@ def _render_history(cfg) -> None:
                         st.error(item.error)
 
 
+
+def _render_batch_drafts() -> None:
+    st.caption("Prepare editable drafts for active candidates against manually approved jobs. This never sends or approves emails.")
+    threshold = st.slider("Minimum candidate/job match score", 0, 100, 40, 5, key="batch_min_score")
+    left, right = st.columns(2)
+    if left.button("Preview batch", key="batch_preview", use_container_width=True):
+        with db() as session:
+            report = prepare_batch_drafts(session, min_match_score=threshold, dry_run=True)
+        st.session_state["batch_preview_report"] = {
+            "considered": report.considered, "eligible": report.eligible,
+            "skipped": report.skipped, "errors": report.errors
+        }
+    preview = st.session_state.get("batch_preview_report")
+    if preview:
+        a, b, c, d = st.columns(4)
+        a.metric("Candidate/job pairs", preview["considered"])
+        b.metric("Would create", preview["eligible"])
+        c.metric("Would skip", preview["skipped"])
+        d.metric("Issues", len(preview["errors"]))
+        for error in preview["errors"][:10]:
+            st.warning(error)
+    if right.button("Create unapproved drafts", key="batch_create", type="primary", use_container_width=True):
+        try:
+            with db() as session:
+                report = prepare_batch_drafts(session, min_match_score=threshold,
+                                              ai_manager=ai_manager(), dry_run=False)
+            st.success(f"Created {report.created} unapproved draft(s); skipped {report.skipped}.")
+            for error in report.errors[:10]:
+                st.warning(error)
+            st.info("No emails were sent. Open Review & send to inspect and approve each draft.")
+        except Exception as exc:  # noqa: BLE001
+            st.error(friendly_error(exc))
+
+
 def render() -> None:
     page_header(
         "Email Outreach",
@@ -285,9 +331,11 @@ def render() -> None:
     else:
         st.error("TEST MODE OFF — approved messages can reach real recruiters. Check every recipient before sending.")
 
-    new_tab, queue_tab, history_tab = st.tabs(["New draft", "Review & send", "Communication history"])
+    new_tab, batch_tab, queue_tab, history_tab = st.tabs(["New draft", "Batch drafts", "Review & send", "Communication history"])
     with new_tab:
         _render_new_draft(cfg)
+    with batch_tab:
+        _render_batch_drafts()
     with queue_tab:
         _render_review_queue(cfg)
     with history_tab:

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from backend import models as m
 from backend import repositories as repo
 from dashboard.common import (
+    ai_manager,
     db,
     df_table,
     friendly_error,
@@ -18,7 +19,7 @@ from dashboard.common import (
     settings,
 )
 from integrations.gmail_client import GmailError
-from services.followup_rules import followup_due_date, is_followup_eligible
+from services.followup_rules import is_followup_eligible, next_followup_due_date
 from services.followup_sender import draft_followup, find_due_followups, send_followup
 from services.imap_reply_detector import sync_gmail, sync_imap
 
@@ -82,7 +83,7 @@ def render() -> None:
     page_header("Follow-ups", "Unanswered outreach only: sent, no reply, not unsubscribed, not closed, waiting period passed")
     cfg = settings()
     top = st.columns([3, 1])
-    top[0].caption(f"Waiting period: {cfg.followup_wait_days} days (Settings). Every follow-up needs explicit approval and stays in the original Gmail thread.")
+    top[0].caption(f"Waiting period: {cfg.followup_wait_days} days; maximum follow-ups: {cfg.followup_max_count} (Settings). Every follow-up needs explicit approval and stays in the original Gmail thread.")
     if top[1].button("🔄 Refresh eligibility", use_container_width=True, key="fu_refresh"):
         st.rerun()
 
@@ -95,9 +96,11 @@ def render() -> None:
         for o in sent_pool:
             if o.id in due_ids or not o.sent_at:
                 continue
-            ok, reason = is_followup_eligible(o, now, cfg.followup_wait_days)
+            ok, reason = is_followup_eligible(o, now, cfg.followup_wait_days, cfg.followup_max_count)
             if not ok and reason.startswith("waiting period"):
-                upcoming.append((o, followup_due_date(o.sent_at, cfg.followup_wait_days)))
+                due_at = next_followup_due_date(o, cfg.followup_wait_days)
+                if due_at is not None:
+                    upcoming.append((o, due_at))
         fmsgs = list(s.scalars(select(m.EmailMessage).where(m.EmailMessage.kind == "followup")))
         drafts = [x for x in fmsgs if x.status == "draft" and not x.approved]
         approved = [x for x in fmsgs if x.status == "draft" and x.approved]
@@ -115,7 +118,7 @@ def render() -> None:
                     c = st.columns(4)
                     if c[0].button("Generate follow-up", key=f"gen{o.id}", type="primary"):
                         try:
-                            draft_followup(s, o.id)
+                            draft_followup(s, o.id, ai_manager=ai_manager())
                             st.rerun()
                         except Exception as exc:  # noqa: BLE001
                             st.error(friendly_error(exc))
